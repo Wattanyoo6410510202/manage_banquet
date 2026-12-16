@@ -296,7 +296,7 @@
                         element: '#summaryWrapper',
                         popover: {
                             title: 'สรุปการเงิน',
-                            description: 'แสดงราคาขาย ต้นทุน กำไร และค่า ROI ของงานนี้',
+                            description: 'แสดงราคาขาย ต้นทุน กำไร Profit Margin, ROI และเกรดอนุมัติ (A+ ถึง F) ตามนโยบาย ROI ใหม่',
                             side: "bottom",
                             align: 'start'
                         }
