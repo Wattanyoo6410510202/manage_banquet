@@ -432,6 +432,33 @@ function sroiCostPairs(array $r): array
     return $out;
 }
 
+/** ผลคำนวณแบบย่อสำหรับส่งออกเป็น JSON (api/export_sales_roi.php → manage_dashboard) */
+function sroiExportShape(array $sr): array
+{
+    $r2 = fn($n) => round((float) $n, 2);
+    $r4 = fn($n) => round((float) $n, 4);
+    $in = $sr['inputs'];
+    return [
+        'status' => $sr['status'], 'cls' => $sr['status_class'], 'reasons' => $sr['reasons'],
+        'saved' => !empty($in['saved']), 'updated_by' => $in['updated_by'] ?? null, 'updated_at' => $in['updated_at'] ?? null,
+        'in' => [
+            'basis' => $in['price_basis'], 'package' => $sr['package']['name'], 'pkg_status' => $sr['package']['status'],
+            'guests' => $in['guests'], 'day' => $in['day_type'], 'discount' => $r2($in['cash_discount_vat']),
+            'room' => $sr['room']['name'] ?? null, 'nights' => $in['room_nights'], 'breakfasts' => $in['breakfasts'],
+            'occupancy' => $r4($in['occupancy']), 'extra_cost' => $r2($in['extra_cost']), 'extra_income' => $r2($in['extra_income_vat']),
+            'venue' => (bool) $in['venue_confirmed'], 'rate' => (bool) $in['rate_confirmed'], 'prior_min' => $r2($in['prior_min_price']),
+        ],
+        'E4' => $sr['E4'], 'E5' => $r2($sr['E5']), 'E6' => $r2($sr['E6']), 'E7' => $r2($sr['E7']), 'E8' => $r2($sr['E8']),
+        'E9' => $r2($sr['E9']), 'E10' => $r2($sr['E10']), 'E11' => $r4($sr['E11']), 'E12' => $r4($sr['E12']),
+        'E13' => $r4($sr['E13']), 'E14' => $r4($sr['E14']), 'E15' => $r2($sr['E15']), 'E16' => $r2($sr['E16']),
+        'E18' => $r2($sr['E18']), 'E19' => $r2($sr['E19']), 'E20' => $r4($sr['E20']),
+        'cap' => $r4(min($sr['day_cap'], $sr['tier_cap'])), 'pax_per_unit' => (int) $sr['package']['pax_per_unit'],
+        'pkg_price' => $r2($sr['package_price_vat']), 'actual_price' => $r2($sr['ctx']['actual_gross_vat'] ?? 0),
+        'H' => array_map($r2, $sr['H']), 'H20' => $r2($sr['H20']), 'H21' => $r2($sr['H21']),
+        'ledger_cost' => $r2($sr['ledger_cost']), 'ledger_income' => $r2($sr['ledger_income']),
+    ];
+}
+
 /** สีตัวอักษรของสถานะอนุมัติ (ใช้ในรายงาน) */
 function sroiStatusColor(string $class): string
 {
