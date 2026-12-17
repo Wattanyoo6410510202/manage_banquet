@@ -11,7 +11,7 @@ ini_set('memory_limit', '512M');
 include "../config.php";
 header('Content-Type: application/json; charset=utf-8');
 
-define('EXPORT_ALL_KEY', '63b15a505dcd53139466cd99dcd57b7812a5e473b6987ef7');
+include_once __DIR__ . '/../includes/export_auth.php';
 
 // ตารางที่ไม่ส่งออก (ตอนนี้ส่งออกทุกตาราง)
 const EXPORT_SKIP_TABLES = [];
@@ -20,12 +20,7 @@ const EXPORT_HIDDEN_COLUMNS = [
     'users' => ['password'],
 ];
 
-$provided_key = $_SERVER['HTTP_X_API_KEY'] ?? ($_REQUEST['key'] ?? '');
-if (!is_string($provided_key) || $provided_key === '' || !hash_equals(EXPORT_ALL_KEY, $provided_key)) {
-    http_response_code(401);
-    echo json_encode(['status' => 'error', 'message' => 'unauthorized']);
-    exit;
-}
+export_require_key();
 
 // คืนค่าตัวเลขเป็น int/float จริงใน JSON แทน string
 $conn->options(MYSQLI_OPT_INT_AND_FLOAT_NATIVE, true);
