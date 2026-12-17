@@ -58,7 +58,7 @@ $nav_groups = [
     ],
     'บันทึกภาระงานแผนก' => [
         ['sales_dept.php', 'bi-graph-up-arrow', 'งานขาย & รายงานการขาย', ['admin', 'staff', 'gm', 'sale', 'manager'], ['sales_dept.php', 'sales_report.php']],
-        ['roi_calculator.php', 'bi-percent', 'เกณฑ์ ROI & คำนวณราคา', ['admin', 'staff', 'gm', 'sale', 'manager', 'account', 'accounting']],
+        ['roi_calculator.php', 'bi-percent', 'Sales ROI Calculator', ['admin', 'staff', 'gm', 'sale', 'manager', 'account', 'accounting'], ['roi_calculator.php', 'sales_roi_setting.php']],
         ['banquet_mt.php', 'bi-tools', 'งานช่าง', ['admin', 'technician']],
         ['banquet_bk.php', 'bi-calendar-check', 'งานจัดเลี้ยง', ['admin', 'banquet_staff']],
         ['banquet_hk.php', 'bi-house-door', 'งานแม่บ้าน', ['admin', 'housekeeping']],

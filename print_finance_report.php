@@ -4,6 +4,7 @@ include_once __DIR__ . '/includes/quote_cost.php';
 include_once __DIR__ . '/includes/finance_stage.php';
 include_once __DIR__ . '/includes/menu_cost_lookup.php';
 include_once __DIR__ . '/includes/roi_policy.php';
+include_once __DIR__ . '/includes/sales_roi.php';
 include_once __DIR__ . '/includes/kitchen_cost.php';
 $id = intval($_GET['id'] ?? 0);
 $quote_id = intval($_GET['quote_id'] ?? 0);
@@ -71,10 +72,8 @@ $kitchen_total = 0;
 $main_price = (float) ($data['total_amount'] ?? 0);
 $total_cost = $extra_cost + $kitchen_total;
 
-// ROI ตามนโยบายใหม่ (includes/roi_policy.php) — ไม่มีค่าบริหาร 3% / ไม่แยก ROI ก่อน-หลังอนุมัติ
-$rev_base = roiRevenueBase($conn, $data, $is_quote);
-$roi_ev = roiEvaluate($rev_base['gross'], $rev_base['discount'], $total_income - $total_deposit, $total_cost, $data['function_type_name'] ?? '');
-$profit = $roi_ev['profit'];
+// Sales ROI ตามไฟล์ Hotel_S_Sales_ROI_Calculator.xlsx — ค่าเดียวกับหน้าบัญชีงาน (includes/sales_roi.php)
+$sroi = sroiEvaluateEvent($conn, $data, $is_quote, $total_income - $total_deposit, $extra_cost);
 
 $fmtDate = function($val) {
     if (!$val || $val === '0000-00-00' || $val === '0000-00-00 00:00:00') return '-';
@@ -365,102 +364,75 @@ $costs = array_filter($finances, fn($f) => $f['type'] == 'cost');
     <?php endif; ?>
 </table>
 
-<!-- สรุปผลการเงิน + ROI ตามนโยบายใหม่ -->
-<?php $g = $roi_ev['grade']; $cat = $roi_ev['category']; ?>
-<div class="section-title">สรุปผลการเงินและ ROI (Financial Summary &amp; ROI)</div>
+<!-- สรุปผลการเงิน + Sales ROI (เหมือนหน้าบัญชีงาน) -->
+<div class="section-title">สรุปผลการเงินและ Sales ROI (Financial Summary &amp; ROI)</div>
 <table class="data-table">
     <tr>
-        <td class="label" style="width:35%">ราคาขายงาน (รวม VAT)</td>
-        <td class="amount text-blue" style="width:25%"><?= number_format($main_price, 2) ?></td>
-        <td class="label" style="width:15%">รหัสงาน</td>
-        <td style="width:25%"><?= htmlspecialchars($data['function_code'] ?? '-') ?></td>
+        <td class="label" style="width:30%">ราคาขายในระบบ (รวม VAT)</td>
+        <td class="amount text-blue" style="width:20%"><?= number_format($main_price, 2) ?></td>
+        <td class="label" style="width:30%">เงินมัดจำรวม</td>
+        <td class="amount text-blue" style="width:20%"><?= number_format($total_deposit, 2) ?></td>
     </tr>
-    <tr class="alt">
-        <td class="label">ยอดก่อนลด (ไม่รวม VAT)</td>
-        <td class="amount"><?= number_format($roi_ev['gross'], 2) ?></td>
-        <td class="label">เงินมัดจำรวม</td>
-        <td class="amount text-blue"><?= number_format($total_deposit, 2) ?></td>
-    </tr>
+    <?php if (!$sroi): ?>
+        <tr><td colspan="4" style="color:#c00000;">ยังไม่ได้สร้างตาราง Sales ROI (ให้ Admin กดอัพเดทฐานข้อมูล)</td></tr>
+    <?php elseif (!$sroi['ok']): ?>
+        <tr><td colspan="4" style="color:#777;">ยังไม่ได้เลือกแพ็กเกจในหน้าบัญชีงาน — ยังคำนวณ ROI ไม่ได้</td></tr>
+    <?php else:
+        $pairs = sroiSummaryPairs($sroi);
+        $strong = ['รายได้สุทธิ', 'ต้นทุนรวม', 'กำไรหลังต้นทุน', 'Margin', 'ROI'];
+        foreach (array_chunk($pairs, 2) as $i => $row): ?>
+        <tr<?= $i % 2 ? ' class="alt"' : '' ?>>
+            <?php foreach ($row as [$label, $val]):
+                $is_profit = $label === 'กำไรหลังต้นทุน';
+                $style = in_array($label, $strong, true) ? 'font-weight:700;font-size:13px;' : '';
+                if ($is_profit) $style .= 'color:' . ($sroi['E10'] >= 0 ? '#006100' : '#c00000') . ';'; ?>
+                <td class="label"><?= htmlspecialchars($label) ?></td>
+                <td class="amount" style="<?= $style ?>"><?= htmlspecialchars($val) ?></td>
+            <?php endforeach; ?>
+            <?php if (count($row) < 2): ?><td colspan="2"></td><?php endif; ?>
+        </tr>
+        <?php endforeach; ?>
+    <?php endif; ?>
+    <?php if ($sroi): ?>
     <tr>
-        <td class="label">ส่วนลด</td>
-        <td class="amount text-red"><?= number_format($roi_ev['discount'], 2) ?></td>
-        <td class="label">เพดานส่วนลด</td>
-        <td class="amount" style="color:<?= $roi_ev['discount_ok'] ? '#006100' : '#c00000' ?>;"><?= $roi_ev['has_cost'] ? roiPct($roi_ev['discount_cap_pct'], 0) . ' = ' . number_format($roi_ev['discount_cap_amount'], 2) : '-' ?></td>
-    </tr>
-    <tr class="alt">
-        <td class="label">รายรับเพิ่มเติม (ไม่รวมมัดจำ)</td>
-        <td class="amount text-green"><?= number_format($roi_ev['extra_income'], 2) ?></td>
-        <td colspan="2"></td>
-    </tr>
-    <tr>
-        <td class="label total-row" style="font-size:14px;">รายได้สุทธิ (ไม่รวม VAT)</td>
-        <td class="amount total-row" style="font-size:14px;"><?= number_format($roi_ev['net_revenue'], 2) ?></td>
-        <td colspan="2"></td>
-    </tr>
-    <tr><td colspan="4" style="height:6px; border:none;"></td></tr>
-    <tr>
-        <td class="label">ทุนอาหารหลัก (ประมาณการ ไม่นับรวม)</td>
-        <td class="amount text-red"><?= number_format($kitchen['sum_main_cost'], 2) ?></td>
-        <td class="label">ทุนเบรก (ประมาณการ ไม่นับรวม)</td>
-        <td class="amount text-red"><?= number_format($kitchen['sum_break_cost'], 2) ?></td>
-    </tr>
-    <tr class="alt">
-        <td class="label total-row" style="font-size:14px;">ต้นทุนรวม (รายจ่ายที่บันทึก)</td>
-        <td class="amount total-row text-red" style="font-size:14px;"><?= number_format($total_cost, 2) ?></td>
-        <td colspan="2"></td>
-    </tr>
-    <tr><td colspan="4" style="height:6px; border:none;"></td></tr>
-    <tr>
-        <td class="label total-row" style="font-size:16px;background:#d4edda;">กำไรจากงาน</td>
-        <td class="amount total-row" style="font-size:16px;background:#d4edda;color:<?= $profit >= 0 ? '#006100' : '#c00000' ?>;"><?= number_format($profit, 2) ?> บาท</td>
-        <td colspan="2" style="background:#d4edda;"><?= $profit >= 0 ? '✅ มีกำไร' : '❌ ขาดทุน' ?></td>
-    </tr>
-    <tr class="alt">
-        <td class="label">Profit Margin (กำไร ÷ รายได้สุทธิ)</td>
-        <td class="amount" style="font-size:15px;font-weight:700;color:<?= $g['color'] ?>;"><?= roiPct($roi_ev['has_cost'] ? $roi_ev['margin'] : null) ?></td>
-        <td class="label">เป้า / ขั้นต่ำ</td>
-        <td class="amount"><?= roiPct($cat['target_margin'], 0) ?> / <?= roiPct($cat['min_margin'], 0) ?></td>
-    </tr>
-    <tr>
-        <td class="label">ROI (กำไร ÷ ต้นทุนรวม)</td>
-        <td class="amount" style="font-size:15px;font-weight:700;color:<?= $g['color'] ?>;"><?= roiPct($roi_ev['roi']) ?></td>
-        <td class="label">ROI เป้า / ขั้นต่ำ</td>
-        <td class="amount"><?= roiPct($roi_ev['target_roi']) ?> / <?= roiPct($roi_ev['min_roi']) ?></td>
-    </tr>
-    <tr class="alt">
-        <td class="label">หมวด ROI</td>
-        <td><?= htmlspecialchars($cat['name']) ?></td>
-        <td class="label">Margin ก่อนส่วนลด</td>
-        <td class="amount"><?= roiPct($roi_ev['has_cost'] ? $roi_ev['pre_discount_margin'] : null) ?></td>
-    </tr>
-    <tr>
-        <td class="label total-row" style="font-size:14px;">เกรด / อำนาจอนุมัติ</td>
-        <td class="total-row" style="font-size:14px;color:<?= $g['color'] ?>;"><?= htmlspecialchars($g['grade']) ?> — <?= htmlspecialchars($g['authority']) ?></td>
-        <td class="label total-row">ผลอนุมัติ</td>
-        <td class="total-row" style="font-weight:700;"><?= htmlspecialchars($roi_ev['status']) ?></td>
-    </tr>
-    <?php if ($roi_ev['has_cost']): ?>
-    <tr class="alt">
-        <td class="label">ยอดขายสุทธิขั้นต่ำ (ให้ได้ Margin ขั้นต่ำ)</td>
-        <td class="amount"><?= number_format($roi_ev['min_price'], 2) ?></td>
-        <td colspan="2" style="font-size:10px;color:#777;">= ต้นทุนรวม ÷ (1 − Margin ขั้นต่ำ)</td>
+        <td class="label total-row" style="font-size:14px;">สถานะอนุมัติ</td>
+        <td class="total-row" colspan="3" style="font-size:14px;font-weight:700;">
+            <?= htmlspecialchars($sroi['status']) ?>
+            <?php if (!empty($sroi['reasons'])): ?>
+                <span style="font-weight:400;font-size:11px;color:#555;"> — <?= htmlspecialchars(implode(' · ', $sroi['reasons'])) ?></span>
+            <?php endif; ?>
+        </td>
     </tr>
     <?php endif; ?>
+    <tr><td colspan="4" style="height:6px; border:none;"></td></tr>
+    <tr>
+        <td class="label">ทุนอาหารหลักตามเมนู (ประมาณการ ไม่นับรวม)</td>
+        <td class="amount text-red"><?= number_format($kitchen['sum_main_cost'], 2) ?></td>
+        <td class="label">ทุนเบรกตามเมนู (ประมาณการ ไม่นับรวม)</td>
+        <td class="amount text-red"><?= number_format($kitchen['sum_break_cost'], 2) ?></td>
+    </tr>
 </table>
 
-<!-- ตารางเกณฑ์อนุมัติการขาย -->
-<div class="section-title">เกณฑ์อนุมัติการขาย (Profit Margin / ROI หลังส่วนลด)</div>
+<?php if ($sroi && $sroi['ok']): ?>
+<!-- รายละเอียดต้นทุน (03) -->
+<div class="section-title">รายละเอียดต้นทุน Sales ROI (บาท)</div>
 <table class="data-table">
-    <tr><th>ระดับ</th><th>Profit Margin</th><th>ROI</th><th>อำนาจอนุมัติ</th></tr>
-    <?php $rows = roiGradeTable(); foreach ($rows as $i => [$gr, $min, $auth]): $max = $i > 0 ? $rows[$i - 1][1] : null; ?>
-    <tr<?= $gr === $g['grade'] ? ' style="background:#fff3cd;font-weight:700;"' : '' ?>>
-        <td style="text-align:center;"><?= $gr ?></td>
-        <td><?= $min === -INF ? 'ต่ำกว่า ' . roiPct($rows[$i - 1][1], 0) : roiPct($min, 0) . ($max ? '–ต่ำกว่า ' . roiPct($max, 0) : ' ขึ้นไป') ?></td>
-        <td><?= $min === -INF ? 'ต่ำกว่า ' . roiPct(roiFromMargin($rows[$i - 1][1])) : roiPct(roiFromMargin($min)) . ($max ? '–ต่ำกว่า ' . roiPct(roiFromMargin($max)) : ' ขึ้นไป') ?></td>
-        <td><?= $auth ?></td>
+    <?php foreach (array_chunk(sroiCostPairs($sroi), 2) as $i => $row): ?>
+    <tr<?= $i % 2 ? ' class="alt"' : '' ?>>
+        <?php foreach ($row as [$label, $val]): ?>
+            <td class="label" style="width:30%"><?= htmlspecialchars($label) ?></td>
+            <td class="amount" style="width:20%"><?= $val ?></td>
+        <?php endforeach; ?>
     </tr>
     <?php endforeach; ?>
+    <tr>
+        <td class="label total-row">รวมต้นทุน</td>
+        <td class="amount total-row text-red"><?= number_format($sroi['H20'], 2) ?></td>
+        <td class="label">ต้นทุนฐานไม่รวม % รายได้/ของแถม</td>
+        <td class="amount"><?= number_format($sroi['H21'], 2) ?></td>
+    </tr>
 </table>
+<?php endif; ?>
 
 <!-- ลงชื่อ -->
 <div class="signature-section">

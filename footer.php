@@ -296,7 +296,7 @@
                         element: '#summaryWrapper',
                         popover: {
                             title: 'สรุปการเงิน',
-                            description: 'แสดงราคาขาย ต้นทุน กำไร Profit Margin, ROI และเกรดอนุมัติ (A+ ถึง F) ตามนโยบาย ROI ใหม่',
+                            description: 'Sales ROI Calculator: กรอกช่องสีฟ้า (แพ็กเกจ จำนวนแขก ส่วนลด ของแถม) ระบบคำนวณต้นทุน กำไร Margin, ROI และสถานะอนุมัติ พร้อมบันทึกอัตโนมัติ',
                             side: "bottom",
                             align: 'start'
                         }

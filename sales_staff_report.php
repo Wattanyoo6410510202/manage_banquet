@@ -3,6 +3,7 @@ include "config.php";
 include_once __DIR__ . '/includes/menu_cost_lookup.php';
 include_once __DIR__ . '/includes/kitchen_cost.php';
 include_once __DIR__ . '/includes/roi_policy.php';
+include_once __DIR__ . '/includes/sales_roi.php';
 
 $role = strtolower($_SESSION['role'] ?? '');
 if (!in_array($role, ['admin', 'staff', 'gm', 'sale'])) {
@@ -87,28 +88,27 @@ foreach ($jobs as $i => $j) {
         if ($fr['type'] === 'cost') $extra_cost += (float) $fr['amount'];
     }
 
-    // ROI ตามนโยบายใหม่ (includes/roi_policy.php): Margin = กำไร ÷ รายได้สุทธิ, ROI = กำไร ÷ ต้นทุน
+    // Sales ROI (Hotel_S_Sales_ROI_Calculator.xlsx) — ค่าเดียวกับหน้าบัญชีงาน
+    // งานที่ยังไม่ได้เลือกแพ็กเกจในหน้าบัญชีงาน คำนวณไม่ได้ จึงแสดง "-" และไม่นับใน ROI รวม
     $main_price = (float) $j['total_amount'];
-    $job_cost   = $kitchen_cost + $extra_cost;
-    $rev        = roiRevenueBase($conn, $j, false);
-    $ev         = roiEvaluate($rev['gross'], $rev['discount'], $extra_income, $job_cost, $j['function_type_name'] ?? '');
-    $job_profit = $ev['profit'];
+    $sr = sroiEvaluateEvent($conn, $j, false, $extra_income, $extra_cost);
+    $has_roi = $sr && $sr['ok'];
 
-    $jobs[$i]['job_cost']   = $job_cost;
-    $jobs[$i]['job_profit'] = $job_profit;
-    $jobs[$i]['job_roi']    = $ev['roi_pct'];
-    $jobs[$i]['job_margin'] = $ev['has_cost'] ? $ev['margin_pct'] : null;
-    $jobs[$i]['job_grade']  = $ev['grade'];
+    $jobs[$i]['has_roi']    = $has_roi;
+    $jobs[$i]['job_cost']   = $has_roi ? $sr['E9'] : $extra_cost;
+    $jobs[$i]['job_profit'] = $has_roi ? $sr['E10'] : null;
+    $jobs[$i]['job_roi']    = $has_roi ? $sr['E12'] * 100 : null;
+    $jobs[$i]['job_margin'] = $has_roi ? $sr['E11'] * 100 : null;
+    $jobs[$i]['job_status'] = $has_roi ? $sr['status'] : 'ยังไม่เลือกแพ็กเกจ';
+    $jobs[$i]['job_color']  = $has_roi ? sroiStatusColor($sr['status_class']) : '#999';
 
     if ($is_active) {
         $total_revenue += $main_price;
-        // ROI รวมนับเฉพาะงานที่มีข้อมูลต้นทุนบันทึกไว้จริง (job_cost > 0)
-        // ไม่งั้นงานเก่าที่ไม่เคยกรอกเมนู/เบรกเลยจะเอารายรับมาหารต้นทุน ~0 ได้ ROI หลักแสน% ซึ่งไม่มีความหมาย
-        if ($job_cost > 0) {
+        if ($has_roi) {
             $roi_job_count++;
-            $total_cost_all   += $job_cost;
-            $total_profit_all += $job_profit;
-            $total_net_all    += $ev['net_revenue'];
+            $total_cost_all   += $sr['E9'];
+            $total_profit_all += $sr['E10'];
+            $total_net_all    += $sr['E8'];
         }
     }
     if ($j['approve'] == 1 && !in_array($j['status'], ['Cancelled', 'Completed'])) {
@@ -118,7 +118,6 @@ foreach ($jobs as $i => $j) {
 $active_job_count = count(array_filter($jobs, fn($j) => $j['approve'] == 1 && $j['status'] !== 'Cancelled'));
 $overall_roi = $total_cost_all > 0 ? round(($total_profit_all / $total_cost_all) * 100, 1) : null;
 $overall_margin = $total_net_all > 0 ? round(($total_profit_all / $total_net_all) * 100, 1) : null;
-$overall_grade = $overall_margin === null ? null : roiGrade($overall_margin / 100);
 $achieve_pct = $target_amount > 0 ? round(($total_revenue / $target_amount) * 100, 1) : null;
 
 $status_label = [
@@ -248,8 +247,8 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
             <?= $overall_roi === null ? '-' : number_format($overall_roi, 1) . '%' ?>
         </div>
         <div style="font-size:9.5px;color:#999;margin-top:2px;">
-            Margin <?= $overall_margin === null ? '-' : number_format($overall_margin, 1) . '%' ?><?= $overall_grade ? ' · เกรด ' . $overall_grade['grade'] : '' ?>
-            · จาก <?= $roi_job_count ?>/<?= $active_job_count ?> งานที่มีข้อมูลต้นทุน
+            Margin <?= $overall_margin === null ? '-' : number_format($overall_margin, 1) . '%' ?>
+            · จาก <?= $roi_job_count ?>/<?= $active_job_count ?> งานที่กรอก Sales ROI แล้ว
         </div>
     </div>
 </div>
@@ -363,7 +362,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
             <th style="width:9%">กำไร</th>
             <th style="width:6%">Margin</th>
             <th style="width:6%">ROI</th>
-            <th style="width:4%">เกรด</th>
+            <th style="width:9%">สถานะอนุมัติ ROI</th>
             <th style="width:8%">สถานะ</th>
         </tr>
     </thead>
@@ -380,14 +379,14 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
                 <td class="amount"><?= number_format($j['total_amount'], 2) ?></td>
                 <td class="amount"><?= number_format($j['deposit'], 2) ?></td>
                 <td class="amount text-red"><?= number_format($j['job_cost'], 2) ?></td>
-                <td class="amount" style="color:<?= $j['job_profit'] >= 0 ? '#006100' : '#c00000' ?>"><?= number_format($j['job_profit'], 2) ?></td>
-                <td class="amount" style="color:<?= $j['job_margin'] === null ? '#999' : $j['job_grade']['color'] ?>">
+                <td class="amount" style="color:<?= $j['job_profit'] === null ? '#999' : ($j['job_profit'] >= 0 ? '#006100' : '#c00000') ?>"><?= $j['job_profit'] === null ? '-' : number_format($j['job_profit'], 2) ?></td>
+                <td class="amount" style="color:<?= $j['job_color'] ?>">
                     <?= $j['job_margin'] === null ? '-' : number_format($j['job_margin'], 1) . '%' ?>
                 </td>
-                <td class="amount" style="font-weight:700;color:<?= $j['job_roi'] === null ? '#999' : $j['job_grade']['color'] ?>">
+                <td class="amount" style="font-weight:700;color:<?= $j['job_color'] ?>">
                     <?= $j['job_roi'] === null ? '-' : number_format($j['job_roi'], 1) . '%' ?>
                 </td>
-                <td style="text-align:center;font-weight:700;color:<?= $j['job_grade']['color'] ?>"><?= $h($j['job_grade']['grade']) ?></td>
+                <td style="text-align:center;font-weight:700;font-size:10px;color:<?= $j['job_color'] ?>"><?= $h($j['job_status']) ?></td>
                 <td style="text-align:center;">
                     <span style="background:<?= $status_color[$j['status']] ?? '#e2e3e5' ?>;padding:2px 6px;border-radius:3px;font-size:10px;">
                         <?= $h($status_label[$j['status']] ?? $j['status']) ?>
@@ -409,18 +408,17 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
             <td class="amount total-row" style="color:<?= $overall_roi === null ? '#555' : ($overall_roi >= 0 ? '#006100' : '#c00000') ?>">
                 <?= $overall_roi === null ? '-' : number_format($overall_roi, 1) . '%' ?>
             </td>
-            <td class="total-row" style="text-align:center;"><?= $overall_grade ? $overall_grade['grade'] : '-' ?></td>
+            <td class="total-row"></td>
             <td class="total-row"></td>
         </tr>
     </tfoot>
     <?php endif; ?>
 </table>
 <div style="font-size:10px;color:#777;margin-top:4px;">
-    * ต้นทุนรวม = ค่าใช้จ่ายที่บันทึกในบัญชีงาน · รายได้สุทธิ = มูลค่างานหลังส่วนลด ไม่รวม VAT + รายรับเพิ่มเติม (ไม่นับมัดจำ) ·
-    Profit Margin = กำไร ÷ รายได้สุทธิ × 100 · ROI = กำไร ÷ ต้นทุนรวม × 100 ·
-    เกรด A+ ≥45% / A ≥40% / B ≥35% (ฝ่ายขาย) · C ≥30% (ผู้จัดการโรงแรม) · D ≥25% (กรรมการ) · F ต่ำกว่า 25% (ห้ามขาย)<br>
-    * ROI รวมด้านบนคำนวณจากงานที่มีข้อมูลต้นทุนบันทึกไว้จริงเท่านั้น (<?= $roi_job_count ?> จาก <?= $active_job_count ?> งานที่อนุมัติแล้ว)
-    — งานที่เหลือยังไม่ได้กรอกรายการเมนู/เบรก จึงไม่ถูกนับใน ROI รวม เพื่อไม่ให้ตัวเลขบิดเบือน
+    * คำนวณตาม Sales ROI Calculator (หน้าบัญชีงาน): ต้นทุนรวม = ต้นทุนมาตรฐานตามแพ็กเกจ + ของแถม + รายจ่ายที่บันทึกในบัญชีงาน ·
+    รายได้สุทธิ = ราคาขายหลังส่วนลด ไม่รวม VAT ·
+    Margin = กำไร ÷ รายได้สุทธิ × 100 · ROI = กำไร ÷ ต้นทุนรวม × 100<br>
+    * ROI รวมด้านบนนับเฉพาะงานที่เลือกแพ็กเกจในหน้าบัญชีงานแล้ว (<?= $roi_job_count ?> จาก <?= $active_job_count ?> งานที่อนุมัติแล้ว)
 </div>
 
 <div class="signature-section">
