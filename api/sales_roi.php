@@ -31,6 +31,21 @@ if (!sroiReady($conn)) {
 
 $action       = $_GET['action'] ?? 'calc';
 $function_id  = intval($_POST['function_id'] ?? 0);
+
+// ตัวเลขจริงหลังจบงาน — เฉพาะบัญชี/Admin
+if ($action === 'save_actual') {
+    if (!in_array($role, ['admin', 'account', 'accounting'])) {
+        http_response_code(403);
+        sroiReply(['ok' => false, 'message' => 'บันทึกได้เฉพาะฝ่ายบัญชี / Admin']);
+    }
+    if ($function_id <= 0 || !db_query($conn, "SELECT id FROM functions WHERE id = ?", "i", $function_id)->fetch_assoc()) {
+        sroiReply(['ok' => false, 'message' => 'ไม่พบงานนี้']);
+    }
+    if (!sroiSaveActual($conn, $function_id, $_POST, $_SESSION['user_name'] ?? $role)) {
+        sroiReply(['ok' => false, 'message' => 'บันทึกไม่สำเร็จ: ' . $conn->error]);
+    }
+    sroiReply(['ok' => true]);
+}
 $quotation_id = $function_id > 0 ? 0 : intval($_POST['quotation_id'] ?? 0);
 $in = sroiNormalizeInputs($_POST);
 
@@ -80,6 +95,7 @@ if ($function_id > 0 || $quotation_id > 0) {
 }
 
 $r = sroiCalculate($m, $in, $ctx);
+$r['actual'] = sroiActual($conn, $function_id, $m['s']);
 ob_start();
 sroiRenderResult($r);
 $html = ob_get_clean();

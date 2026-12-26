@@ -452,7 +452,7 @@ include "header.php";
             <?php if (!$sroi_ready): ?>
                 <div class="alert alert-warning mb-0 small">
                     <i class="bi bi-database-exclamation"></i>
-                    ยังไม่ได้สร้างตาราง Sales ROI — ให้ Admin กด <b>อัพเดทฐานข้อมูล</b> ในหน้าตั้งค่า (migration 2026_12_17_sales_roi.sql)
+                    ยังไม่ได้สร้างตาราง Sales ROI — ให้ Admin กด <b>อัพเดทฐานข้อมูล</b> ในหน้าตั้งค่า (migration 2026_12_26_sales_roi_v2.sql)
                 </div>
             <?php else: ?>
                 <div class="row g-3">
@@ -468,6 +468,8 @@ include "header.php";
                         <?php sroiRenderResult($sroi); ?>
                     </div>
                 </div>
+                <?php if (!$is_quote) sroiRenderActualForm($sroi['actual'], (int) $id,
+                    in_array(strtolower($_SESSION['role'] ?? ''), ['admin', 'account', 'accounting'])); ?>
             <?php endif; ?>
         </div>
     </div>
@@ -662,6 +664,8 @@ include "header.php";
                         <tr><td class="label-cell" style="background:#d4edda;font-size:13px;"><strong>กำไรหลังต้นทุน</strong></td><td class="amount" style="background:#d4edda;font-size:13px;color:<?= $sroi['E10'] >= 0 ? '#006100' : '#c00000' ?>;"><strong><?= number_format($sroi['E10'], 2) ?></strong></td></tr>
                         <tr><td class="label-cell">Margin</td><td class="amount"><strong><?= sroiPct($sroi['E11']) ?></strong></td></tr>
                         <tr><td class="label-cell">ROI</td><td class="amount"><strong><?= sroiPct($sroi['E12']) ?></strong></td></tr>
+                        <tr><td class="label-cell">ROI ตามจริง</td><td class="amount"><strong><?= !empty($sroi['actual']['done']) ? sroiPct($sroi['actual']['roi']) : 'รอบัญชีกรอก' ?></strong></td></tr>
+                        <tr><td class="label-cell">ค่าพลัง (ควรขายไหม)</td><td class="amount"><strong><?= (int) $sroi['score'] ?>/100 · <?= htmlspecialchars($sroi['verdict']) ?></strong></td></tr>
                         <?php endif; ?>
                         <tr><td class="label-cell">สถานะอนุมัติ</td><td class="amount"><strong><?= htmlspecialchars($sroi['status'] ?? '-') ?></strong></td></tr>
                     </table>

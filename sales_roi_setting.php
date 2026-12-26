@@ -79,6 +79,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $can_edit && sroiReady($conn)) {
             if (!$stmt->execute()) $flash = ['danger', 'เพิ่มห้องไม่สำเร็จ: ' . $conn->error];
         }
         audit_log($conn, 'update', 'sales_roi', null, 'แก้ไขข้อมูลหลัก Sales ROI: ห้องแถม');
+    } elseif ($section === 'criteria') {
+        if (!$conn->query("SHOW TABLES LIKE 'sroi_criteria'")->num_rows) {
+            $flash = ['danger', 'ยังบันทึกไม่ได้ — ให้ Admin กด อัพเดทฐานข้อมูล ในหน้าตั้งค่าก่อน'];
+        } else {
+            $events = [];
+            foreach (($_POST['ev'] ?? []) as $e) {
+                $name = trim($e['name'] ?? '');
+                if ($name !== '') $events[] = [$name, $pctIn($e['target'] ?? 0), $pctIn($e['min'] ?? 0)];
+            }
+            $data = json_encode([
+                'approvers'     => array_values(array_map('trim', $_POST['approver'] ?? [])),
+                'approval_note' => trim($_POST['approval_note'] ?? ''),
+                'events'        => $events,
+                'events_note'   => trim($_POST['events_note'] ?? ''),
+                'target_margin' => $pctIn($_POST['target_margin'] ?? 0),
+                'min_margin'    => $pctIn($_POST['min_margin'] ?? 0),
+                'target_note'   => trim($_POST['target_note'] ?? ''),
+                'formula'       => trim($_POST['formula'] ?? ''),
+            ], JSON_UNESCAPED_UNICODE);
+            db_execute($conn, "INSERT INTO sroi_criteria (skey, data, updated_by) VALUES ('criteria', ?, ?)
+                               ON DUPLICATE KEY UPDATE data=VALUES(data), updated_by=VALUES(updated_by)", "ss", $data, (string) ($_SESSION['username'] ?? $role));
+            // เกณฑ์ Margin ของแต่ละระดับ ใช้ค่าเดียวกับที่ระบบคำนวณ
+            foreach (($_POST['grade'] ?? []) as $k => $v) {
+                if (in_array($k, SROI_GRADE_KEYS, true) && $v !== '') db_execute($conn, "UPDATE sroi_settings SET value=? WHERE skey=?", "ss", (string) $pctIn($v), $k);
+            }
+            audit_log($conn, 'update', 'sales_roi', null, 'แก้ไขข้อมูลหลัก Sales ROI: เกณฑ์การวัด');
+        }
     }
     if (!$flash) {
         header('Location: sales_roi_setting.php?saved=1&tab=' . urlencode($section));
@@ -124,7 +151,7 @@ sroiStyles();
     <?php if (!$can_edit): ?><div class="alert alert-light border py-2 small"><i class="bi bi-eye"></i> ดูอย่างเดียว — แก้ไขได้เฉพาะ Admin / ฝ่ายบัญชี</div><?php endif; ?>
 
     <ul class="nav nav-tabs mb-0">
-        <?php foreach (['packages' => 'แพ็กเกจ', 'settings' => 'ต้นทุนกลาง', 'rooms' => 'ห้องแถม'] as $k => $label): ?>
+        <?php foreach (['packages' => 'แพ็กเกจ', 'settings' => 'ต้นทุนกลาง', 'rooms' => 'ห้องแถม', 'criteria' => 'เกณฑ์การวัด'] as $k => $label): ?>
             <li class="nav-item"><button class="nav-link <?= $tab === $k ? 'active' : '' ?>" data-bs-toggle="tab" data-bs-target="#tab-<?= $k ?>" type="button"><?= $label ?></button></li>
         <?php endforeach; ?>
     </ul>
@@ -137,7 +164,7 @@ sroiStyles();
                 <div class="table-responsive">
                 <table class="sroi-table sroi-edit">
                     <thead><tr>
-                        <th style="min-width:220px">แพ็กเกจ</th><th>ประเภทงาน</th><th>คน/หน่วย</th><th>ราคาอาหารรวม VAT</th><th>ต้นทุนอาหาร/หน่วย</th>
+                        <th style="min-width:220px">แพ็กเกจหลัก</th><th>ประเภทงาน</th><th>คน/หน่วย</th><th>ราคาอาหารรวม VAT</th><th>ต้นทุนอาหาร/หน่วย</th>
                         <th>ค่าห้องรวม VAT</th><th>ขั้นต่ำคน</th><th>สูงสุดคน</th><th>Margin เป้า %</th><th>Margin ขั้นต่ำ %</th><th>สถานะข้อมูล</th><th>ลำดับ</th><th>ใช้งาน</th>
                     </tr></thead>
                     <tbody>
@@ -216,7 +243,7 @@ sroiStyles();
 
         <!-- ===== ห้องแถม ===== -->
         <div class="tab-pane fade <?= $tab === 'rooms' ? 'show active' : '' ?>" id="tab-rooms">
-            <div class="small text-muted mb-2">MASTER | ห้องพักแถม — ต้นทุนเพิ่มจริง ไม่ใช่ราคาขาย (ต้นทุนเพิ่ม/คืน = Amenities + ซักรีด + น้ำไฟ; ราคา Group ใช้คิดค่าเสียโอกาสเมื่อ Occupancy ≥ 70%)</div>
+            <div class="small text-muted mb-2">MASTER | ห้องพักแถม — ต้นทุนเพิ่มจริง ไม่ใช่ราคาขาย (ต้นทุนเพิ่ม/คืน = Amenities + ซักรีด + น้ำไฟ)</div>
             <form method="post" style="max-width:1000px">
                 <input type="hidden" name="section" value="rooms">
                 <table class="sroi-table sroi-edit">
@@ -249,6 +276,57 @@ sroiStyles();
                     </tbody>
                 </table>
                 <?php if ($can_edit): ?><button class="btn btn-primary btn-sm mt-2"><i class="bi bi-save"></i> บันทึกห้องแถม</button><?php endif; ?>
+            </form>
+        </div>
+        <!-- ===== เกณฑ์การวัด ===== -->
+        <div class="tab-pane fade <?= $tab === 'criteria' ? 'show active' : '' ?>" id="tab-criteria">
+            <?php $cr = $m['criteria']; $h = fn($v) => htmlspecialchars((string) $v); ?>
+            <div class="small text-muted mb-2">ตารางที่แสดงใต้ฟอร์ม ROI — ROI คำนวณจาก Margin ให้อัตโนมัติ</div>
+            <form method="post" style="max-width:900px">
+                <input type="hidden" name="section" value="criteria">
+                <table class="sroi-table sroi-edit">
+                    <thead><tr><th style="width:80px">ระดับ</th><th style="width:200px">Margin ตั้งแต่ %</th><th>อำนาจอนุมัติ</th></tr></thead>
+                    <tbody>
+                    <?php foreach ([...array_keys(SROI_GRADE_KEYS), 'F'] as $i => $g): $k = SROI_GRADE_KEYS[$g] ?? null; ?>
+                        <tr>
+                            <td class="ro"><?= $g ?></td>
+                            <?php if ($k): ?><td class="sroi-in"><input type="number" step="any" name="grade[<?= $k ?>]" value="<?= $pct($m['s'][$k]) ?>" <?= $dis ?>></td>
+                            <?php else: ?><td class="ro small text-muted">ต่ำกว่าระดับ D</td><?php endif; ?>
+                            <td class="sroi-in"><input name="approver[<?= $i ?>]" value="<?= $h($cr['approvers'][$i] ?? '') ?>" <?= $dis ?>></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+                <div class="small text-danger">Margin ของแต่ละระดับมีผลกับการคำนวณจริง (ระดับ ค่าพลัง และการห้ามขาย) ส่วนชื่อผู้อนุมัติเป็นข้อความแสดงผล</div>
+                <input class="form-control form-control-sm mt-1" name="approval_note" value="<?= $h($cr['approval_note']) ?>" <?= $dis ?>>
+
+                <table class="sroi-table sroi-edit mt-3">
+                    <thead><tr><th>ประเภทงาน (ลบชื่อ = ลบแถว)</th><th style="width:150px">Margin เป้าหมาย %</th><th style="width:150px">Margin ขั้นต่ำ %</th></tr></thead>
+                    <tbody>
+                    <?php $rows = $cr['events']; if ($can_edit) $rows[] = ['', null, null];
+                    foreach ($rows as $i => [$name, $target, $min]): ?>
+                        <tr>
+                            <td class="sroi-in"><input name="ev[<?= $i ?>][name]" value="<?= $h($name) ?>" placeholder="+ เพิ่มประเภทงาน" <?= $dis ?>></td>
+                            <td class="sroi-in"><input type="number" step="any" name="ev[<?= $i ?>][target]" value="<?= $target === null ? '' : $pct($target) ?>" <?= $dis ?>></td>
+                            <td class="sroi-in"><input type="number" step="any" name="ev[<?= $i ?>][min]" value="<?= $min === null ? '' : $pct($min) ?>" <?= $dis ?>></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+                <input class="form-control form-control-sm mt-1" name="events_note" value="<?= $h($cr['events_note']) ?>" <?= $dis ?>>
+
+                <table class="sroi-table sroi-edit mt-3" style="max-width:500px">
+                    <thead><tr><th colspan="2">เป้าหมายมาตรฐานของโรงแรม</th></tr></thead>
+                    <tbody>
+                        <tr><td class="ro">Margin เป้าหมาย %</td><td class="sroi-in"><input type="number" step="any" name="target_margin" value="<?= $pct($cr['target_margin']) ?>" <?= $dis ?>></td></tr>
+                        <tr><td class="ro">Margin ขั้นต่ำที่ฝ่ายขายปิดเองได้ %</td><td class="sroi-in"><input type="number" step="any" name="min_margin" value="<?= $pct($cr['min_margin']) ?>" <?= $dis ?>></td></tr>
+                    </tbody>
+                </table>
+                <input class="form-control form-control-sm mt-1" name="target_note" value="<?= $h($cr['target_note']) ?>" <?= $dis ?>>
+
+                <label class="small fw-bold mt-3">คำอธิบายวิธีคิด</label>
+                <textarea class="form-control form-control-sm" name="formula" rows="4" <?= $dis ?>><?= $h($cr['formula']) ?></textarea>
+                <?php if ($can_edit): ?><button class="btn btn-primary btn-sm mt-2"><i class="bi bi-save"></i> บันทึกเกณฑ์การวัด</button><?php endif; ?>
             </form>
         </div>
     </div>

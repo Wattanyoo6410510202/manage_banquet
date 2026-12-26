@@ -14,7 +14,38 @@
 if (defined('SALES_ROI_LOADED')) return;
 define('SALES_ROI_LOADED', true);
 
-const SROI_DAY_TYPES  = ['ธรรมดา', 'วันหยุด', 'Peak'];
+const SROI_TIME_SLOTS = ['ครึ่งวันเช้า', 'ครึ่งวันบ่าย', 'เต็มวัน', 'เย็น', 'เหมาทั้งวัน'];
+// ค่าใช้จ่ายเพิ่มเติมที่เรียกเก็บลูกค้า
+const SROI_ADDONS = [
+    'karaoke'      => 'คาราโอเกะ',
+    'beer_byo'     => 'ลูกค้านำเบียร์เข้าเอง – ค่า service',
+    'liquor_byo'   => 'ลูกค้านำแอลกอฮอล์อื่นเข้าเอง – ค่า service',
+    'beer_hotel'   => 'โรงแรมจัดหาเบียร์ – ค่าเบียร์',
+    'liquor_hotel' => 'โรงแรมจัดหาแอลกอฮอล์ – ค่าแอลกอฮอล์',
+    'band_full'    => 'นำเครื่องดนตรีเข้า – วงเต็มวง',
+    'band_small'   => 'นำเครื่องดนตรีเข้า – วงไม่เต็มวง',
+    'other1'       => 'อื่น ๆ 1',
+    'other2'       => 'อื่น ๆ 2',
+    'other3'       => 'อื่น ๆ 3',
+    // แพ็กเกจย่อย (แสดงแยกใต้แพ็กเกจหลัก เก็บรวมใน addons)
+    'sub_room1'    => 'ห้องจัดเลี้ยง/ประชุม 1',
+    'sub_room2'    => 'ห้องจัดเลี้ยง/ประชุม 2',
+    'sub_guest1'   => 'ห้องพักโรงแรม 1',
+    'sub_guest2'   => 'ห้องพักโรงแรม 2',
+    'sub_other'    => 'อื่น ๆ',
+];
+const SROI_LABOR_ROWS = ['แรงงานครัว', 'แรงงานบริการ', 'แรงงานอื่น ๆ'];
+const SROI_COSTS = [
+    'food' => 'อาหาร', 'utilities' => 'ค่าพลังงาน (น้ำ ไฟ แอร์)', 'cleaning' => 'ทำความสะอาด', 'consumables' => 'วัสดุสิ้นเปลือง',
+    'av' => 'AV/จัดสถานที่', 'decor' => 'ตกแต่งงานแต่ง', 'fixed' => 'ค่าใช้จ่ายคงที่จัดสรร', 'payment_fee' => 'ค่ารับชำระ',
+    'risk' => 'สำรองความเสี่ยง', 'comp_room' => 'ห้องแถม (ต้นทุนเพิ่ม)', 'breakfast' => 'อาหารเช้าแถม',
+    'labor' => 'แรงงาน (กรอกเอง)', 'addons' => 'ต้นทุนค่าใช้จ่ายเพิ่มเติม',
+];
+// ROI ตามจริง: ช่องที่บัญชีกรอก
+const SROI_ACTUAL_FIELDS = [
+    'net_revenue' => 'รายได้สุทธิจริง (ก่อน VAT)', 'food' => 'อาหาร', 'beverage' => 'เครื่องดื่ม/แอลกอฮอล์', 'energy' => 'ค่าพลังงาน',
+    'cleaning' => 'ทำความสะอาด', 'labor' => 'แรงงาน', 'payment_fee' => 'ค่ารับชำระ', 'decor_av' => 'ตกแต่ง/AV', 'other' => 'อื่น ๆ',
+];
 const SROI_CERTIFIED  = 'รับรองแล้ว';
 const SROI_STATUSES   = ['ตรวจสอบ', 'รับรองแล้ว'];
 
@@ -23,7 +54,8 @@ function sroiReady(mysqli $conn): bool
 {
     static $ready = null;
     if ($ready === null) {
-        $res = $conn->query("SHOW TABLES LIKE 'sroi_event_inputs'");
+        // ต้องรัน migration v2 แล้ว (มีตาราง sroi_actuals) จึงจะใช้สูตรใหม่ได้
+        $res = $conn->query("SHOW TABLES LIKE 'sroi_actuals'");
         $ready = $res && $res->num_rows > 0;
     }
     return $ready;
@@ -58,32 +90,53 @@ function sroiMaster(mysqli $conn): array
         $rooms[(int) $r['id']] = $r;
     }
 
-    return $m = ['s' => $s, 'settings' => $settings, 'packages' => $packages, 'rooms' => $rooms];
+    // ห้องจัดเลี้ยง/ประชุมของระบบ ใช้เป็นตัวเลือก "เพิ่มห้อง"
+    $halls = [];
+    try {
+        $res = $conn->query("SELECT room_name FROM meeting_rooms WHERE status = 'active' ORDER BY room_name");
+        while ($res && $r = $res->fetch_assoc()) $halls[] = trim($r['room_name']);
+    } catch (mysqli_sql_exception $e) {
+        $halls = [];
+    }
+    return $m = ['criteria' => sroiCriteria($conn), 'halls' => $halls, 's' => $s, 'settings' => $settings, 'packages' => $packages, 'rooms' => $rooms];
 }
 
-/** ช่วงวันจากวันจัดงาน: ศุกร์–อาทิตย์ = วันหยุด (ตามเกณฑ์เดิมของโรงแรม) */
-function sroiDayTypeFor(?string $date): string
+/** ช่วงเวลาจากเวลาเริ่ม/จบของงาน */
+function sroiSlotFor(?string $start, ?string $end = null): string
 {
-    if (empty($date)) return 'ธรรมดา';
-    $dow = (int) date('N', strtotime($date));
-    return $dow >= 5 ? 'วันหยุด' : 'ธรรมดา';
+    $s = $start ? strtotime($start) : false;
+    if ($s === false || date('H:i', $s) === '00:00') return 'เต็มวัน';
+    $e = $end ? strtotime($end) : false;
+    $sh = (int) date('G', $s);
+    $eh = $e ? (int) date('G', $e) : null;
+    if ($sh >= 16) return 'เย็น';
+    if ($sh >= 12) return 'ครึ่งวันบ่าย';
+    if ($eh === null) return 'เต็มวัน';
+    if ($eh <= 13) return 'ครึ่งวันเช้า';
+    return ($e - $s) >= 10 * 3600 ? 'เหมาทั้งวัน' : 'เต็มวัน';
 }
 
-/** ค่าเริ่มต้นของช่องสีฟ้า (ตามค่าเริ่มต้นในไฟล์ Excel) */
+/** ค่าเริ่มต้นของช่องสีฟ้า */
 function sroiBlankInputs(): array
 {
     return [
         'price_basis'       => 'package',
         'package_id'        => null,
         'guests'            => 0,
-        'day_type'          => 'ธรรมดา',
+        'time_slot'         => 'เย็น',
+        'price_unit'        => null,   // null = ใช้ค่าจากแพ็กเกจ
+        'food_cost_unit'    => null,
+        'room_fee'          => null,
+        'discount_pct'      => 0.0,
         'cash_discount_vat' => 0.0,
         'room_id'           => null,
         'room_nights'       => 0,
         'breakfasts'        => 0,
-        'occupancy'         => 0.45,
         'extra_cost'        => 0.0,
         'extra_income_vat'  => 0.0,
+        'addons'            => [],
+        'labor'             => [],
+        'overrides'         => [],
         'venue_confirmed'   => 0,
         'rate_confirmed'    => 0,
         'prior_min_price'   => 0.0,
@@ -93,22 +146,63 @@ function sroiBlankInputs(): array
     ];
 }
 
+/** ช่องว่าง = null (ใช้ค่าอัตโนมัติ) */
+function sroiOptional($v): ?float
+{
+    return ($v === null || !is_scalar($v) || trim((string) $v) === '') ? null : (float) $v;
+}
+
 /** แปลงค่าจากฟอร์ม/DB ให้เป็นชนิดที่ถูกต้อง */
 function sroiNormalizeInputs(array $in): array
 {
     $b = sroiBlankInputs();
     $out = array_merge($b, array_intersect_key($in, $b));
-    $out['price_basis']       = ($out['price_basis'] ?? '') === 'actual' ? 'actual' : 'package';
-    $out['package_id']        = (int) ($out['package_id'] ?? 0) ?: null;
-    $out['room_id']           = (int) ($out['room_id'] ?? 0) ?: null;
-    $out['day_type']          = in_array($out['day_type'], SROI_DAY_TYPES, true) ? $out['day_type'] : 'ธรรมดา';
-    foreach (['cash_discount_vat', 'occupancy', 'extra_cost', 'extra_income_vat', 'prior_min_price'] as $k) {
+    // ฟอร์มกรอกส่วนลดเป็น % ; ฐานข้อมูลเก็บเป็นสัดส่วน
+    if (isset($in['discount_percent'])) $out['discount_pct'] = (float) $in['discount_percent'] / 100;
+    $out['price_basis'] = ($out['price_basis'] ?? '') === 'actual' ? 'actual' : 'package';
+    $out['package_id']  = (int) ($out['package_id'] ?? 0) ?: null;
+    $out['room_id']     = (int) ($out['room_id'] ?? 0) ?: null;
+    $out['time_slot']   = in_array($out['time_slot'], SROI_TIME_SLOTS, true) ? $out['time_slot'] : 'เย็น';
+    foreach (['discount_pct', 'cash_discount_vat', 'extra_cost', 'extra_income_vat', 'prior_min_price'] as $k) {
         $out[$k] = (float) $out[$k];
+    }
+    foreach (['price_unit', 'food_cost_unit', 'room_fee'] as $k) {
+        $out[$k] = sroiOptional($out[$k]);
     }
     // จำนวนคน/ห้อง/มื้อ เก็บเป็นทศนิยมไว้ก่อน เพื่อให้สถานะจับ "ข้อมูลผิด" ได้เหมือน Excel
     foreach (['guests', 'room_nights', 'breakfasts'] as $k) {
         $out[$k] = (float) $out[$k];
     }
+    foreach (['addons', 'labor', 'overrides'] as $k) {
+        if (is_string($out[$k])) $out[$k] = json_decode($out[$k], true);
+        if (!is_array($out[$k])) $out[$k] = [];
+    }
+
+    $addons = [];
+    foreach (SROI_ADDONS as $key => $label) {
+        $a = is_array($out['addons'][$key] ?? null) ? $out['addons'][$key] : [];
+        $row = ['qty' => sroiOptional($a['qty'] ?? null), 'price' => sroiOptional($a['price'] ?? null), 'cost' => sroiOptional($a['cost'] ?? null),
+            'name' => (str_starts_with($key, 'other') || str_starts_with($key, 'sub_')) ? mb_substr(trim((string) ($a['name'] ?? '')), 0, 80) : ''];
+        // เลือกห้องแล้วไม่ใส่จำนวน = 1 ห้อง
+        if (preg_match('/^sub_(room|guest)/', $key) && $row['name'] !== '' && $row['qty'] === null) $row['qty'] = 1.0;
+        if ($row['qty'] !== null || $row['price'] !== null || $row['cost'] !== null || $row['name'] !== '') $addons[$key] = $row;
+    }
+    $out['addons'] = $addons;
+
+    $labor = [];
+    foreach (array_keys(SROI_LABOR_ROWS) as $i) {
+        $l = is_array($out['labor'][$i] ?? null) ? $out['labor'][$i] : [];
+        $labor[$i] = ['qty' => sroiOptional($l['qty'] ?? null), 'rate' => sroiOptional($l['rate'] ?? null)];
+    }
+    $out['labor'] = $labor;
+
+    $ov = [];
+    foreach (SROI_COSTS as $key => $label) {
+        $v = sroiOptional($out['overrides'][$key] ?? null);
+        if ($v !== null) $ov[$key] = $v;
+    }
+    $out['overrides'] = $ov;
+
     $out['venue_confirmed'] = !empty($out['venue_confirmed']) ? 1 : 0;
     $out['rate_confirmed']  = !empty($out['rate_confirmed']) ? 1 : 0;
     return $out;
@@ -134,7 +228,9 @@ function sroiLoadInputs(mysqli $conn, int $function_id, int $quotation_id, array
         $row = db_query($conn, "SELECT * FROM sroi_event_inputs WHERE quotation_id = ?", "i", $quotation_id)->fetch_assoc();
     }
 
+    $slot = sroiSlotFor($data['start_time'] ?? null, $data['end_time'] ?? null);
     if ($row) {
+        if (empty($row['time_slot'])) $row['time_slot'] = $slot;   // ข้อมูลเก่าที่บันทึกก่อนมีช่วงเวลา
         $in = sroiNormalizeInputs($row);
         $in['updated_by'] = $row['updated_by'];
         $in['updated_at'] = $row['updated_at'];
@@ -144,8 +240,7 @@ function sroiLoadInputs(mysqli $conn, int $function_id, int $quotation_id, array
     }
 
     $vat = (float) (sroiMaster($conn)['s']['vat'] ?? 0.07);
-    $in = sroiBlankInputs();
-    $in['day_type'] = sroiDayTypeFor($data['start_time'] ?? null);
+    $in = sroiNormalizeInputs(['time_slot' => $slot]);
 
     $guests = (int) ($data['pax'] ?? 0);
     if ($guests <= 0 && $quotation_id > 0) {
@@ -171,29 +266,85 @@ function sroiSaveInputs(mysqli $conn, int $function_id, int $quotation_id, array
     $qid = $function_id > 0 ? null : ($quotation_id > 0 ? $quotation_id : null);
     if (!$fid && !$qid) return false;
 
-    $guests = (int) round($in['guests']);
-    $nights = (int) round($in['room_nights']);
-    $bf     = (int) round($in['breakfasts']);
-
-    $sql = "INSERT INTO sroi_event_inputs
-              (function_id, quotation_id, price_basis, package_id, guests, day_type, cash_discount_vat, room_id,
-               room_nights, breakfasts, occupancy, extra_cost, extra_income_vat, venue_confirmed, rate_confirmed,
-               prior_min_price, updated_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE
-              price_basis = VALUES(price_basis), package_id = VALUES(package_id), guests = VALUES(guests),
-              day_type = VALUES(day_type), cash_discount_vat = VALUES(cash_discount_vat), room_id = VALUES(room_id),
-              room_nights = VALUES(room_nights), breakfasts = VALUES(breakfasts), occupancy = VALUES(occupancy),
-              extra_cost = VALUES(extra_cost), extra_income_vat = VALUES(extra_income_vat),
-              venue_confirmed = VALUES(venue_confirmed), rate_confirmed = VALUES(rate_confirmed),
-              prior_min_price = VALUES(prior_min_price), updated_by = VALUES(updated_by)";
+    $cols = [
+        'function_id' => $fid, 'quotation_id' => $qid, 'price_basis' => $in['price_basis'], 'package_id' => $in['package_id'],
+        'guests' => (int) round($in['guests']), 'time_slot' => $in['time_slot'], 'price_unit' => $in['price_unit'],
+        'food_cost_unit' => $in['food_cost_unit'], 'room_fee' => $in['room_fee'], 'discount_pct' => $in['discount_pct'],
+        'cash_discount_vat' => $in['cash_discount_vat'], 'room_id' => $in['room_id'],
+        'room_nights' => (int) round($in['room_nights']), 'breakfasts' => (int) round($in['breakfasts']),
+        'extra_cost' => $in['extra_cost'], 'extra_income_vat' => $in['extra_income_vat'],
+        'addons' => json_encode($in['addons'], JSON_UNESCAPED_UNICODE), 'labor' => json_encode($in['labor']),
+        'overrides' => json_encode($in['overrides']), 'venue_confirmed' => $in['venue_confirmed'],
+        'rate_confirmed' => $in['rate_confirmed'], 'prior_min_price' => $in['prior_min_price'], 'updated_by' => $user,
+    ];
+    $names = array_keys($cols);
+    $update = implode(', ', array_map(fn($c) => "$c = VALUES($c)", array_diff($names, ['function_id', 'quotation_id'])));
+    $sql = "INSERT INTO sroi_event_inputs (" . implode(', ', $names) . ") VALUES (" . implode(', ', array_fill(0, count($names), '?')) . ")
+            ON DUPLICATE KEY UPDATE $update";
     $stmt = $conn->prepare($sql);
-    $stmt->bind_param(
-        "iisiisdiiidddiids",
-        $fid, $qid, $in['price_basis'], $in['package_id'], $guests, $in['day_type'], $in['cash_discount_vat'],
-        $in['room_id'], $nights, $bf, $in['occupancy'], $in['extra_cost'], $in['extra_income_vat'],
-        $in['venue_confirmed'], $in['rate_confirmed'], $in['prior_min_price'], $user
-    );
+    if (!$stmt) return false;
+    $values = array_values($cols);
+    $stmt->bind_param(str_repeat('s', count($values)), ...$values);
+    return $stmt->execute();
+}
+
+/** ค่าพลัง 0–100 จาก Margin (ถึงเกณฑ์ A+ = เต็ม) */
+function sroiScore(array $s, float $margin): int
+{
+    $full = (float) $s['grade_aplus'];
+    return $full > 0 ? (int) max(0, min(100, round($margin / $full * 100))) : 0;
+}
+
+/** ระดับงาน F / D / C / B / A / A+ */
+function sroiGrade(array $s, float $margin): string
+{
+    $grade = 'F';
+    foreach (['D' => 'board_min_margin', 'C' => 'grade_c', 'B' => 'grade_b', 'A' => 'grade_a', 'A+' => 'grade_aplus'] as $g => $k) {
+        if ($margin >= $s[$k] - 1e-9) $grade = $g;
+    }
+    return $grade;
+}
+
+/** ROI ตามจริงของงาน (บัญชีกรอก) */
+function sroiActual(mysqli $conn, int $function_id, array $s): array
+{
+    $row = $function_id > 0 ? db_query($conn, "SELECT * FROM sroi_actuals WHERE function_id = ?", "i", $function_id)->fetch_assoc() : null;
+    return sroiActualResult($row ?: [], $s);
+}
+
+function sroiActualResult(array $row, array $s): array
+{
+    $values = [];
+    foreach (SROI_ACTUAL_FIELDS as $k => $label) $values[$k] = sroiOptional($row[$k] ?? null);
+    $costs = array_filter(array_diff_key($values, ['net_revenue' => 1]), fn($v) => $v !== null);
+    $out = ['values' => $values, 'done' => false, 'cost' => null, 'profit' => null, 'margin' => null, 'roi' => null, 'score' => null,
+        'updated_by' => $row['updated_by'] ?? null, 'updated_at' => $row['updated_at'] ?? null];
+    $net = (float) $values['net_revenue'];
+    if ($net > 0 && $costs) {
+        $cost = array_sum($costs);
+        $out = array_merge($out, ['done' => true, 'cost' => $cost, 'profit' => $net - $cost, 'margin' => ($net - $cost) / $net,
+            'roi' => $cost > 0 ? ($net - $cost) / $cost : null, 'score' => sroiScore($s, ($net - $cost) / $net)]);
+    }
+    return $out;
+}
+
+/** บันทึกตัวเลขจริงของบัญชี */
+function sroiSaveActual(mysqli $conn, int $function_id, array $in, string $user): bool
+{
+    if ($function_id <= 0) return false;
+    $cols = ['function_id' => $function_id];
+    foreach (SROI_ACTUAL_FIELDS as $k => $label) {
+        $v = sroiOptional($in[$k] ?? null);
+        $cols[$k] = $v === null ? null : max(0, $v);
+    }
+    $cols['updated_by'] = $user;
+    $names = array_keys($cols);
+    $update = implode(', ', array_map(fn($c) => "$c = VALUES($c)", array_slice($names, 1)));
+    $stmt = $conn->prepare("INSERT INTO sroi_actuals (" . implode(', ', $names) . ") VALUES (" . implode(', ', array_fill(0, count($names), '?')) . ")
+                            ON DUPLICATE KEY UPDATE $update");
+    if (!$stmt) return false;
+    $values = array_values($cols);
+    $stmt->bind_param(str_repeat('s', count($values)), ...$values);
     return $stmt->execute();
 }
 
@@ -236,61 +387,84 @@ function sroiCalculate(array $m, array $in, array $ctx = []): array
     }
 
     $B5  = $in['guests'];
-    $B6  = $in['day_type'];
-    $B7  = $in['cash_discount_vat'];
+    $slot_no = array_search($in['time_slot'], SROI_TIME_SLOTS, true) + 1;
     $B9  = $in['room_nights'];
     $B10 = $in['breakfasts'];
-    $B11 = $in['occupancy'];
+    $B15 = $in['prior_min_price'];
     $ledger_cost   = (float) ($ctx['ledger_cost'] ?? 0);
     $ledger_income = (float) ($ctx['ledger_income'] ?? 0);
-    $B12 = $in['extra_cost'];
-    $B13 = $in['extra_income_vat'];
-    $B15 = $in['prior_min_price'];
-    $extra_cost_all   = $B12 + $ledger_cost;
-    $extra_income_all = $B13 + $ledger_income;
 
     $per_unit   = max(1, (int) $pkg['pax_per_unit']);
-    $food_price = (float) $pkg['food_price_vat'];
-    $food_cost  = (float) $pkg['food_cost_unit'];
-    $room_fee   = (float) $pkg['room_fee_vat'];
+    $food_price = $in['price_unit'] ?? (float) $pkg['food_price_vat'];
+    $food_cost  = $in['food_cost_unit'] ?? (float) $pkg['food_cost_unit'];
+    $room_fee   = $in['room_fee'] ?? (float) $pkg['room_fee_vat'];
     $room_inc   = $room ? (float) $room['incremental'] : 0.0;
-    $room_rate  = $room ? (float) $room['group_rate_vat'] : 0.0;
-    $pct_sum    = $s['commission_pct'] + $s['payment_fee_pct'] + $s['risk_pct'];
-    $day_min    = $B6 === 'ธรรมดา' ? $s['min_weekday'] : ($B6 === 'วันหยุด' ? $s['min_holiday'] : $s['min_peak']);
-    $day_cap    = $B6 === 'ธรรมดา' ? $s['cap_weekday'] : ($B6 === 'วันหยุด' ? $s['cap_holiday'] : $s['cap_peak']);
+    $slot_min   = (float) $s["slot_min_$slot_no"];
+    $slot_cap   = (float) $s["slot_cap_$slot_no"];
+
+    // ค่าใช้จ่ายเพิ่มเติม
+    $addon_rev = 0.0;
+    $addon_cost = 0.0;
+    $missing_price = false;
+    $negative = false;
+    // ห้องพักโรงแรม: ไม่กรอกราคา = ราคากลุ่ม, ไม่กรอกต้นทุน = ต้นทุนเพิ่มของห้อง
+    $guest_rooms = array_column($m['rooms'], null, 'name');
+    foreach ($in['addons'] as $key => $a) {
+        if (str_starts_with($key, 'sub_guest') && isset($guest_rooms[$a['name']])) {
+            $a['price'] ??= (float) $guest_rooms[$a['name']]['group_rate_vat'];
+            $a['cost']  ??= (float) $guest_rooms[$a['name']]['incremental'];
+        }
+        $addon_rev  += (float) $a['qty'] * (float) $a['price'];
+        $addon_cost += (float) $a['qty'] * (float) $a['cost'];
+        if ($a['qty'] > 0 && $a['price'] === null) $missing_price = true;
+        if (min((float) $a['qty'], (float) $a['price'], (float) $a['cost']) < 0) $negative = true;
+    }
+    $labor_cost = 0.0;
+    foreach ($in['labor'] as $l) {
+        $labor_cost += (float) $l['qty'] * (float) $l['rate'];
+        if (min((float) $l['qty'], (float) $l['rate']) < 0) $negative = true;
+    }
 
     // 02 สรุปผล (ส่วนต้น)
     $E4 = $B5 > 0 ? (int) ceil($B5 / $per_unit) : 0;                         // จำนวนหน่วยอาหาร
     $package_price_vat = $E4 * $food_price + $room_fee;
-    $E5 = $in['price_basis'] === 'actual'
-        ? (float) ($ctx['actual_gross_vat'] ?? 0) + $extra_income_all          // ราคาจริงในระบบ (ก่อนลด รวม VAT)
-        : $package_price_vat + $extra_income_all;                              // ราคาตามแพ็กเกจ
+    $base_vat = $in['price_basis'] === 'actual' ? (float) ($ctx['actual_gross_vat'] ?? 0) : $package_price_vat;
+    $extra_income_all = $addon_rev + $in['extra_income_vat'] + $ledger_income;
+    $E5 = $base_vat + $extra_income_all;                                      // ราคาขายรวม VAT ก่อนลด
+    $discount_vat = $base_vat * $in['discount_pct'] + $in['cash_discount_vat'];
     $E6 = $E5 / (1 + $vat);
-    $E7 = $B7 / (1 + $vat);
+    $E7 = $discount_vat / (1 + $vat);
     $E8 = $E6 - $E7;
 
-    // 03 รายละเอียดต้นทุน
+    // 03 รายละเอียดต้นทุน: ค่าอัตโนมัติ แล้วแทนด้วยค่า "แก้เอง"
+    $auto = [
+        'food'        => $E4 * $food_cost,
+        'utilities'   => (float) $s["slot_energy_$slot_no"],
+        'cleaning'    => $s['cleaning'],
+        'consumables' => $B5 * $s['consumables'],
+        'av'          => $s['av_setup'],
+        'decor'       => $pkg['event_type'] === 'งานแต่ง' ? $s['wedding_decor'] : 0,
+        'fixed'       => $s['fixed_alloc'],
+        'payment_fee' => max(0, $E8) * $s['payment_fee_pct'],
+        'risk'        => max(0, $E8) * $s['risk_pct'],
+        'comp_room'   => $B9 * $room_inc,
+        'breakfast'   => $B10 * $s['breakfast_cost'],
+        'labor'       => $labor_cost,
+        'addons'      => $addon_cost,
+    ];
     $H = [];
-    $H['food']        = $E4 * $food_cost;
-    $H['service']     = max($s['min_staff'], $B5 > 0 ? ceil($B5 / $s['guests_per_staff']) : 0) * $s['service_wage'];
-    $H['kitchen']     = $food_cost > 0 ? $B5 * $s['kitchen_wage'] : 0;
-    $H['utilities']   = $s['utilities'];
-    $H['cleaning']    = $s['cleaning'];
-    $H['consumables'] = $B5 * $s['consumables'];
-    $H['av']          = $s['av_setup'];
-    $H['decor']       = $pkg['event_type'] === 'งานแต่ง' ? $s['wedding_decor'] : 0;
-    $H['fixed']       = $s['fixed_alloc'];
-    $H['commission']  = max(0, $E8) * $s['commission_pct'];
-    $H['payment_fee'] = max(0, $E8) * $s['payment_fee_pct'];
-    $H['risk']        = max(0, $E8) * $s['risk_pct'];
-    $H['comp_room']   = $B9 * $room_inc;
-    $H['breakfast']   = $B10 * $s['breakfast_cost'];
-    $H['room_opp']    = $B11 >= 0.7 ? $B9 * max(0, $room_rate / (1 + $vat) - $room_inc) : 0;
-    $H['extra']       = $extra_cost_all;
+    foreach ($auto as $k => $v) $H[$k] = $in['overrides'][$k] ?? $v;
+    $H['extra'] = $in['extra_cost'] + $ledger_cost;
     $H20 = array_sum($H);                                                       // รวมต้นทุน
-    $H21 = $H['food'] + $H['service'] + $H['kitchen'] + $H['utilities'] + $H['cleaning']
-         + $H['consumables'] + $H['av'] + $H['decor'] + $H['fixed'] + $H['extra']; // ต้นทุนฐาน ไม่รวม % รายได้/ของแถม
-    $gifts = $H['comp_room'] + $H['breakfast'] + $H['room_opp'];               // SUM(H16:H18)
+    $gifts = $H['comp_room'] + $H['breakfast'];
+
+    // ส่วนที่คิดเป็น % ของรายได้ (ถ้าแก้เองแล้วถือเป็นยอดคงที่)
+    $pct_sum = 0.0;
+    $fixed_costs = $H20;
+    foreach (['payment_fee' => 'payment_fee_pct', 'risk' => 'risk_pct'] as $k => $rate) {
+        if (!isset($in['overrides'][$k])) { $pct_sum += $s[$rate]; $fixed_costs -= $H[$k]; }
+    }
+    $H21 = $fixed_costs - $gifts;                                              // ต้นทุนฐาน ไม่รวม % รายได้/ของแถม
 
     $E9  = $H20;
     $E10 = $E8 - $E9;
@@ -300,12 +474,15 @@ function sroiCalculate(array $m, array $in, array $ctx = []): array
     $E14 = (float) $pkg['min_margin'];
 
     $denom = 1 - $E14 - $pct_sum;
-    $E15 = max($day_min, $B15, $denom > 0 ? ($H21 + $gifts) / $denom : 0);   // ยอดขั้นต่ำก่อน VAT
+    $E15 = max($slot_min, $B15, $denom > 0 ? $fixed_costs / $denom : 0);     // ยอดขั้นต่ำก่อน VAT
 
     $E19 = $E6 * (1 - $pct_sum) - $H21;                                        // กำไรก่อนส่วนลด/ของแถม
     $E20 = $E6 > 0 ? $E19 / $E6 : 0;
-    $tier = $E20 >= 0.55 ? 0.10 : ($E20 >= 0.50 ? 0.08 : ($E20 >= 0.45 ? 0.05 : ($E20 >= 0.40 ? 0.03 : ($E20 >= 0.35 ? 0.01 : 0))));
-    $E18 = $E6 * min($day_cap, $tier);                                         // งบส่วนลด+ของแถม
+    $tier = 0.0;
+    for ($i = 1; $i <= 5; $i++) {
+        if ($E20 >= $s["tier_margin_$i"] - 1e-9) $tier = (float) $s["tier_cap_$i"];
+    }
+    $E18 = $E6 * min($slot_cap, $tier);                                        // งบส่วนลด+ของแถม
     $E16 = max(0, min($E18 - $E7 - $gifts, $E8 - $E15) * (1 + $vat));          // ส่วนลดสูงสุดเพิ่มได้ (รวม VAT)
 
     // สถานะอนุมัติ (E17) — เรียงเงื่อนไขเหมือน Excel
@@ -313,11 +490,13 @@ function sroiCalculate(array $m, array $in, array $ctx = []): array
     if ($B5 < (int) $pkg['min_pax'])  $errors[] = 'จำนวนแขกต่ำกว่าขั้นต่ำของแพ็กเกจ (' . (int) $pkg['min_pax'] . ' คน)';
     if ($B5 > (int) $pkg['max_pax'])  $errors[] = 'จำนวนแขกเกินสูงสุดของแพ็กเกจ (' . (int) $pkg['max_pax'] . ' คน)';
     if ($B5 != floor($B5))             $errors[] = 'จำนวนแขกต้องเป็นจำนวนเต็ม';
-    if (min($B7, $B9, $B10, $B12, $B13, $B15) < 0) $errors[] = 'มีช่องที่ติดลบ';
+    if ($negative || min($in['cash_discount_vat'], $in['discount_pct'], $B9, $B10, $in['extra_cost'], $in['extra_income_vat'], $B15,
+        $food_price, $food_cost, $room_fee, ...array_values($in['overrides'] ?: [0])) < 0) $errors[] = 'มีช่องที่ติดลบ';
     if ($B9 != floor($B9) || $B10 != floor($B10)) $errors[] = 'จำนวนห้อง-คืน/อาหารเช้าต้องเป็นจำนวนเต็ม';
-    if ($B11 < 0 || $B11 > 1)          $errors[] = 'Occupancy ต้องอยู่ระหว่าง 0–100%';
+    if ($in['discount_pct'] > 1)       $errors[] = 'ส่วนลดต้องไม่เกิน 100%';
     if ($E8 <= 0)                      $errors[] = 'รายได้สุทธิต้องมากกว่า 0';
 
+    $min_sale = max($slot_min, $B15);
     $reasons = [];
     if ($errors) {
         $status = ['ห้ามขาย / ข้อมูลผิด', 'danger'];
@@ -325,33 +504,46 @@ function sroiCalculate(array $m, array $in, array $ctx = []): array
     } elseif ($E11 < $s['board_min_margin']) {
         $status = ['ห้ามขาย', 'danger'];
         $reasons[] = 'Margin ต่ำกว่าขั้นต่ำกรรมการ ' . sroiPct($s['board_min_margin'], 0);
-    } elseif ($pkg['status'] !== SROI_CERTIFIED || $s['cost_status'] !== SROI_CERTIFIED || !$in['venue_confirmed'] || !$in['rate_confirmed']) {
+    } elseif ($pkg['status'] !== SROI_CERTIFIED || $s['cost_status'] !== SROI_CERTIFIED || !$in['venue_confirmed'] || !$in['rate_confirmed'] || $missing_price) {
         $status = ['รอตรวจสอบ / ห้ามยืนยัน', 'warning'];
         if ($pkg['status'] !== SROI_CERTIFIED)    $reasons[] = 'บัญชียังไม่รับรองแพ็กเกจนี้';
         if ($s['cost_status'] !== SROI_CERTIFIED) $reasons[] = 'บัญชียังไม่รับรองต้นทุนกลาง';
         if (!$in['venue_confirmed'])              $reasons[] = 'ยังไม่ยืนยันห้องว่าง/ไม่มีงานชน';
         if (!$in['rate_confirmed'])               $reasons[] = 'ยังไม่ยืนยันเรตเดิมและรูปแบบห้อง';
-    } elseif ($E8 < max($day_min, $B15) || $E11 < $E14) {
+        if ($missing_price)                       $reasons[] = 'มีค่าใช้จ่ายเพิ่มเติมที่ยังไม่ใส่ราคา';
+    } elseif ($E8 < $min_sale || $E11 < $E14) {
         $status = ['ขอกรรมการ', 'orange'];
-        if ($E8 < max($day_min, $B15)) $reasons[] = 'รายได้สุทธิต่ำกว่ายอดขั้นต่ำ ' . number_format(max($day_min, $B15), 0);
-        if ($E11 < $E14)               $reasons[] = 'Margin ต่ำกว่าขั้นต่ำของแพ็กเกจ ' . sroiPct($E14, 0);
-    } elseif ($E7 + $gifts > $E18 || ($B9 > 0 && $B11 >= 0.7)) {
+        if ($E8 < $min_sale) $reasons[] = 'รายได้สุทธิต่ำกว่ายอดขั้นต่ำ ' . number_format($min_sale, 0);
+        if ($E11 < $E14)     $reasons[] = 'Margin ต่ำกว่าขั้นต่ำของแพ็กเกจ ' . sroiPct($E14, 0);
+    } elseif ($E7 + $gifts > $E18 + 0.005) {
         $status = ['ขอ GM', 'info'];
-        if ($E7 + $gifts > $E18)       $reasons[] = 'ส่วนลด+ของแถมเกินงบ ' . number_format($E18, 2);
-        if ($B9 > 0 && $B11 >= 0.7)    $reasons[] = 'แถมห้องพักช่วง Occupancy ≥ 70%';
+        $reasons[] = 'ส่วนลด+ของแถมเกินงบ ' . number_format($E18, 2);
     } else {
         $status = ['ฝ่ายขายขายได้', 'success'];
     }
+
+    // ค่าพลัง: ควรขายไหม
+    if ($errors)                                 $verdict = ['ตรวจข้อมูลก่อน', 'secondary'];
+    elseif ($E11 < $s['board_min_margin'])       $verdict = ['ไม่ควรขาย', 'danger'];
+    elseif ($E8 < $min_sale || $E11 < $E14)      $verdict = ['ยังไม่ควรขาย – ปรับราคา/ต้นทุน หรือขออนุมัติ', 'warning'];
+    elseif ($E11 < $E13)                         $verdict = ['ควรขาย', 'success'];
+    else                                         $verdict = ['ควรขายมาก', 'success'];
 
     return array_merge($out, [
         'ok' => true,
         'E4' => $E4, 'E5' => $E5, 'E6' => $E6, 'E7' => $E7, 'E8' => $E8, 'E9' => $E9, 'E10' => $E10,
         'E11' => $E11, 'E12' => $E12, 'E13' => $E13, 'E14' => $E14, 'E15' => $E15, 'E16' => $E16,
         'E18' => $E18, 'E19' => $E19, 'E20' => $E20,
-        'H' => $H, 'H20' => $H20, 'H21' => $H21, 'gifts' => $gifts,
-        'package_price_vat' => $package_price_vat,
+        'H' => $H, 'auto' => $auto, 'H20' => $H20, 'H21' => $H21, 'gifts' => $gifts,
+        'package_price_vat' => $package_price_vat, 'addon_rev' => $addon_rev,
+        // ตัวเลขที่ใช้ในสูตร (แสดงตอนชี้เมาส์)
+        'calc' => ['vat' => $vat, 'per_unit' => $per_unit, 'food_price' => $food_price, 'room_fee' => $room_fee, 'base_vat' => $base_vat,
+            'extra_income' => $in['extra_income_vat'], 'discount_vat' => $discount_vat, 'fixed_costs' => $fixed_costs, 'pct_sum' => $pct_sum,
+            'slot_min' => $slot_min, 'prior_min' => $B15],
         'ledger_cost' => $ledger_cost, 'ledger_income' => $ledger_income,
-        'day_min' => $day_min, 'day_cap' => $day_cap, 'tier_cap' => $tier,
+        'day_min' => $slot_min, 'day_cap' => $slot_cap, 'tier_cap' => $tier,
+        'score' => $errors ? 0 : sroiScore($s, $E11), 'grade' => $errors ? '-' : sroiGrade($s, $E11),
+        'verdict' => $verdict[0], 'verdict_class' => $verdict[1], 'gap' => max(0, $E15 - $E8),
         'status' => $status[0], 'status_class' => $status[1], 'reasons' => $reasons, 'errors' => $errors,
     ]);
 }
@@ -381,7 +573,19 @@ function sroiEvaluateEvent(mysqli $conn, array $data, bool $is_quote, float $led
     $r = sroiCalculate($m, $in, $ctx);
     $r['ctx'] = $ctx;
     $r['master'] = $m;
+    $r['actual'] = sroiActual($conn, $is_quote ? 0 : $id, $m['s']);
     return $r;
+}
+
+/** ข้อความสรุปแพ็กเกจย่อยที่เลือก */
+function sroiSubText(array $addons): string
+{
+    $out = [];
+    foreach ($addons as $key => $a) {
+        if (!str_starts_with($key, 'sub_') || $a['name'] === '') continue;
+        $out[] = $a['name'] . ($a['qty'] > 0 ? ' × ' . number_format($a['qty']) : '');
+    }
+    return $out ? implode(', ', $out) : '-';
 }
 
 /** คู่ [หัวข้อ, ค่า] ของส่วนสรุป (02) สำหรับรายงาน/Excel */
@@ -394,10 +598,12 @@ function sroiSummaryPairs(array $r): array
     return [
         ['แพ็กเกจ', $r['package']['name']],
         ['จำนวนแขก / หน่วยอาหาร', number_format($in['guests']) . ' คน / ' . number_format($r['E4']) . ' หน่วย'],
-        ['ช่วงวัน', $in['day_type']],
+        ['ช่วงเวลา', $in['time_slot']],
         ['ฐานราคาขาย', $in['price_basis'] === 'actual' ? 'ราคาจริงในระบบ' : 'ราคาตามแพ็กเกจ'],
+        ['แพ็กเกจย่อย', sroiSubText($in['addons'])],
         ['ห้องแถม', $room],
-        ['อาหารเช้าแถม / Occupancy', number_format($in['breakfasts']) . ' คน-มื้อ / ' . sroiPct($in['occupancy'], 0)],
+        ['อาหารเช้าแถม', number_format($in['breakfasts']) . ' คน-มื้อ'],
+        ['แพ็กเกจย่อย + ค่าใช้จ่ายเพิ่มเติม รวม VAT', $money($r['addon_rev'])],
         ['ราคาขายรวม VAT', $money($r['E5'])],
         ['รายได้ก่อน VAT ก่อนลด', $money($r['E6'])],
         ['ส่วนลดก่อน VAT', $money($r['E7'])],
@@ -411,6 +617,9 @@ function sroiSummaryPairs(array $r): array
         ['Margin ก่อนส่วนลด/ของแถม', sroiPct($r['E20'])],
         ['ยอดขั้นต่ำก่อน VAT', $money($r['E15'])],
         ['ส่วนลดสูงสุดเพิ่มได้ (รวม VAT)', $money($r['E16'])],
+        ['ค่าพลัง / ระดับงาน', $r['score'] . '/100 (' . $r['grade'] . ')'],
+        ['ควรขายไหม', $r['verdict']],
+        ['ROI ตามจริง', !empty($r['actual']['done']) ? sroiPct($r['actual']['roi']) : 'รอบัญชีกรอก'],
         ['ยืนยันห้องว่าง / เรตเดิม', ($in['venue_confirmed'] ? 'ยืนยันแล้ว' : 'ยังไม่ยืนยัน') . ' / ' . ($in['rate_confirmed'] ? 'ยืนยันแล้ว' : 'ยังไม่ยืนยัน')],
     ];
 }
@@ -419,16 +628,9 @@ function sroiSummaryPairs(array $r): array
 function sroiCostPairs(array $r): array
 {
     if (!$r['ok']) return [];
-    $H = $r['H'];
-    $labels = [
-        'food' => 'อาหาร', 'service' => 'แรงงานบริการ', 'kitchen' => 'แรงงานครัว', 'utilities' => 'น้ำไฟ',
-        'cleaning' => 'ทำความสะอาด', 'consumables' => 'วัสดุสิ้นเปลือง', 'av' => 'AV/จัดสถานที่', 'decor' => 'ตกแต่งงานแต่ง',
-        'fixed' => 'ค่าใช้จ่ายคงที่จัดสรร', 'commission' => 'คอมมิชชั่น', 'payment_fee' => 'ค่ารับชำระ', 'risk' => 'สำรองความเสี่ยง',
-        'comp_room' => 'ห้องแถม (ต้นทุนเพิ่ม)', 'breakfast' => 'อาหารเช้าแถม', 'room_opp' => 'ต้นทุนเสียโอกาสห้อง',
-        'extra' => 'ต้นทุนพิเศษ (รวมรายจ่ายในบัญชี)',
-    ];
     $out = [];
-    foreach ($labels as $k => $label) $out[] = [$label, number_format($H[$k], 2)];
+    foreach (SROI_COSTS as $k => $label) $out[] = [$label, number_format($r['H'][$k], 2)];
+    $out[] = ['ต้นทุนพิเศษ (รวมรายจ่ายในบัญชี)', number_format($r['H']['extra'], 2)];
     return $out;
 }
 
@@ -443,9 +645,10 @@ function sroiExportShape(array $sr): array
         'saved' => !empty($in['saved']), 'updated_by' => $in['updated_by'] ?? null, 'updated_at' => $in['updated_at'] ?? null,
         'in' => [
             'basis' => $in['price_basis'], 'package' => $sr['package']['name'], 'pkg_status' => $sr['package']['status'],
-            'guests' => $in['guests'], 'day' => $in['day_type'], 'discount' => $r2($in['cash_discount_vat']),
+            'guests' => $in['guests'], 'day' => $in['time_slot'], 'time_slot' => $in['time_slot'], 'discount' => $r2($in['cash_discount_vat']),
+            'discount_pct' => $r4($in['discount_pct']),
             'room' => $sr['room']['name'] ?? null, 'nights' => $in['room_nights'], 'breakfasts' => $in['breakfasts'],
-            'occupancy' => $r4($in['occupancy']), 'extra_cost' => $r2($in['extra_cost']), 'extra_income' => $r2($in['extra_income_vat']),
+            'extra_cost' => $r2($in['extra_cost']), 'extra_income' => $r2($in['extra_income_vat']),
             'venue' => (bool) $in['venue_confirmed'], 'rate' => (bool) $in['rate_confirmed'], 'prior_min' => $r2($in['prior_min_price']),
         ],
         'E4' => $sr['E4'], 'E5' => $r2($sr['E5']), 'E6' => $r2($sr['E6']), 'E7' => $r2($sr['E7']), 'E8' => $r2($sr['E8']),
@@ -454,7 +657,11 @@ function sroiExportShape(array $sr): array
         'E18' => $r2($sr['E18']), 'E19' => $r2($sr['E19']), 'E20' => $r4($sr['E20']),
         'cap' => $r4(min($sr['day_cap'], $sr['tier_cap'])), 'pax_per_unit' => (int) $sr['package']['pax_per_unit'],
         'pkg_price' => $r2($sr['package_price_vat']), 'actual_price' => $r2($sr['ctx']['actual_gross_vat'] ?? 0),
-        'H' => array_map($r2, $sr['H']), 'H20' => $r2($sr['H20']), 'H21' => $r2($sr['H21']),
+        'score' => $sr['score'], 'grade' => $sr['grade'], 'verdict' => $sr['verdict'],
+        'actual' => !empty($sr['actual']['done']) ? ['cost' => $r2($sr['actual']['cost']), 'profit' => $r2($sr['actual']['profit']),
+            'margin' => $r4($sr['actual']['margin']), 'roi' => $sr['actual']['roi'] === null ? null : $r4($sr['actual']['roi']), 'score' => $sr['actual']['score']] : null,
+        // service/kitchen/commission/room_opp ถูกเอาออกแล้ว คงคีย์เป็น 0 ให้ระบบที่ดึงข้อมูลไม่พัง
+        'H' => array_map($r2, $sr['H'] + ['service' => 0, 'kitchen' => 0, 'commission' => 0, 'room_opp' => 0]), 'H20' => $r2($sr['H20']), 'H21' => $r2($sr['H21']),
         'ledger_cost' => $r2($sr['ledger_cost']), 'ledger_income' => $r2($sr['ledger_income']),
     ];
 }
@@ -477,6 +684,8 @@ function sroiRenderForm(array $m, array $in, array $opt = []): void
     $dis = $ro ? 'disabled' : '';
     $has_actual = !empty($opt['actual_gross_vat']);
     $num = fn($v) => rtrim(rtrim(number_format((float) $v, 2, '.', ''), '0'), '.');
+    $opt_num = fn($v) => $v === null ? '' : $num($v);
+    $h = fn($v) => htmlspecialchars((string) $v);
     ?>
     <form id="sroiForm" class="sroi-form" autocomplete="off" onsubmit="return false">
         <?php foreach (($opt['hidden'] ?? []) as $k => $v): ?>
@@ -493,21 +702,25 @@ function sroiRenderForm(array $m, array $in, array $opt = []): void
                         <option value="package" <?= $in['price_basis'] === 'package' ? 'selected' : '' ?>>ราคาตามแพ็กเกจ</option>
                     </select></td></tr>
             <?php endif; ?>
-                <tr><td>แพ็กเกจ</td><td class="sroi-in">
-                    <select name="package_id" <?= $dis ?>>
+                <tr><td>ช่วงเวลา</td><td class="sroi-in">
+                    <select name="time_slot" <?= $dis ?>>
+                        <?php foreach (SROI_TIME_SLOTS as $d): ?>
+                            <option <?= $d === $in['time_slot'] ? 'selected' : '' ?>><?= $d ?></option>
+                        <?php endforeach; ?>
+                    </select></td></tr>
+                <tr><td>แพ็กเกจหลัก</td><td class="sroi-in">
+                    <select name="package_id" id="sroiPackage" <?= $dis ?>>
                         <option value="">— เลือกแพ็กเกจ —</option>
                         <?php foreach ($m['packages'] as $id => $p): if (!$p['is_active'] && $id != $in['package_id']) continue; ?>
-                            <option value="<?= $id ?>" <?= $id == $in['package_id'] ? 'selected' : '' ?>><?= htmlspecialchars($p['name']) ?></option>
+                            <option value="<?= $id ?>" <?= $id == $in['package_id'] ? 'selected' : '' ?>><?= $h($p['name']) ?></option>
                         <?php endforeach; ?>
                     </select></td></tr>
                 <tr><td>จำนวนแขก</td><td class="sroi-in"><input type="number" name="guests" min="0" step="1" value="<?= $num($in['guests']) ?>" <?= $dis ?>></td></tr>
-                <tr><td>ช่วงวัน</td><td class="sroi-in">
-                    <select name="day_type" <?= $dis ?>>
-                        <?php foreach (SROI_DAY_TYPES as $d): ?>
-                            <option <?= $d === $in['day_type'] ? 'selected' : '' ?>><?= $d ?></option>
-                        <?php endforeach; ?>
-                    </select></td></tr>
-                <tr><td>ส่วนลดเงินสด รวม VAT</td><td class="sroi-in"><input type="number" name="cash_discount_vat" min="0" step="0.01" value="<?= $num($in['cash_discount_vat']) ?>" <?= $dis ?>></td></tr>
+                <tr><td>ราคา/หน่วย รวม VAT <small class="text-muted">(แก้เอง)</small></td><td class="sroi-in"><input type="number" name="price_unit" min="0" step="0.01" placeholder="ตามแพ็กเกจ" value="<?= $opt_num($in['price_unit']) ?>" <?= $dis ?>></td></tr>
+                <tr><td>ต้นทุนอาหาร/หน่วย <small class="text-muted">(แก้เอง)</small></td><td class="sroi-in"><input type="number" name="food_cost_unit" min="0" step="0.01" placeholder="ตามแพ็กเกจ" value="<?= $opt_num($in['food_cost_unit']) ?>" <?= $dis ?>></td></tr>
+                <tr><td>ค่าห้อง รวม VAT <small class="text-muted">(แก้เอง)</small></td><td class="sroi-in"><input type="number" name="room_fee" min="0" step="0.01" placeholder="ตามแพ็กเกจ" value="<?= $opt_num($in['room_fee']) ?>" <?= $dis ?>></td></tr>
+                <tr><td>ส่วนลด %</td><td class="sroi-in"><input type="number" name="discount_percent" min="0" max="100" step="0.01" value="<?= $num($in['discount_pct'] * 100) ?>" <?= $dis ?>></td></tr>
+                <tr><td>ส่วนลดเป็นเงิน รวม VAT</td><td class="sroi-in"><input type="number" name="cash_discount_vat" min="0" step="0.01" value="<?= $num($in['cash_discount_vat']) ?>" <?= $dis ?>></td></tr>
                 <tr><td>ประเภทห้องแถม</td><td class="sroi-in">
                     <select name="room_id" <?= $dis ?>>
                         <option value="">— ไม่แถม —</option>
@@ -517,9 +730,8 @@ function sroiRenderForm(array $m, array $in, array $opt = []): void
                     </select></td></tr>
                 <tr><td>จำนวนห้อง-คืนแถม</td><td class="sroi-in"><input type="number" name="room_nights" min="0" step="1" value="<?= $num($in['room_nights']) ?>" <?= $dis ?>></td></tr>
                 <tr><td>อาหารเช้าแถม (คน-มื้อ)</td><td class="sroi-in"><input type="number" name="breakfasts" min="0" step="1" value="<?= $num($in['breakfasts']) ?>" <?= $dis ?>></td></tr>
-                <tr><td>Occupancy คาดการณ์ (%)</td><td class="sroi-in"><input type="number" name="occupancy_pct" min="0" max="100" step="1" value="<?= $num($in['occupancy'] * 100) ?>" <?= $dis ?>></td></tr>
                 <tr><td>ต้นทุนเพิ่มพิเศษ (บาท)</td><td class="sroi-in"><input type="number" name="extra_cost" min="0" step="0.01" value="<?= $num($in['extra_cost']) ?>" <?= $dis ?>></td></tr>
-                <tr><td>รายได้เพิ่มรวม VAT</td><td class="sroi-in"><input type="number" name="extra_income_vat" min="0" step="0.01" value="<?= $num($in['extra_income_vat']) ?>" <?= $dis ?>></td></tr>
+                <tr><td>รายได้เพิ่มอื่น รวม VAT</td><td class="sroi-in"><input type="number" name="extra_income_vat" min="0" step="0.01" value="<?= $num($in['extra_income_vat']) ?>" <?= $dis ?>></td></tr>
                 <tr><td>ยืนยันห้องว่าง/ไม่มีงานชน</td><td class="sroi-in">
                     <select name="venue_confirmed" <?= $dis ?>>
                         <option value="0">ยังไม่ยืนยัน</option>
@@ -533,6 +745,67 @@ function sroiRenderForm(array $m, array $in, array $opt = []): void
                     </select></td></tr>
             </tbody>
         </table>
+
+        <?php $sub = fn($k) => $in['addons'][$k] ?? ['qty' => null, 'price' => null, 'cost' => null, 'name' => '']; ?>
+        <table class="sroi-table sroi-grid mt-2">
+            <thead><tr><th>แพ็กเกจย่อย</th><th>จำนวน</th><th>ราคาขาย/หน่วย</th><th>ต้นทุน/หน่วย</th></tr></thead>
+            <tbody>
+            <?php
+            $halls = $m['halls'] ?? [];
+            $guest_names = array_column($m['rooms'], 'name');
+            foreach (['sub_room1', 'sub_room2', 'sub_guest1', 'sub_guest2'] as $key): $a = $sub($key);
+                $is_guest = str_starts_with($key, 'sub_guest'); ?>
+                <tr>
+                    <td class="sroi-in">
+                        <select name="addons[<?= $key ?>][name]" <?= $dis ?>>
+                            <option value="">— <?= SROI_ADDONS[$key] ?> —</option>
+                            <?php foreach (($is_guest ? $guest_names : $halls) as $n): ?><option <?= $a['name'] === $n ? 'selected' : '' ?>><?= $h($n) ?></option><?php endforeach; ?>
+                        </select></td>
+                    <?php foreach (['qty', 'price', 'cost'] as $c): ?>
+                        <td class="sroi-in"><input type="number" name="addons[<?= $key ?>][<?= $c ?>]" min="0" step="<?= $c === 'qty' ? '1' : '0.01' ?>"<?= $is_guest ? ' placeholder="' . ($c === 'qty' ? 'ห้อง-คืน' : 'อัตโนมัติ') . '"' : '' ?> value="<?= $opt_num($a[$c]) ?>" <?= $dis ?>></td>
+                    <?php endforeach; ?>
+                </tr>
+            <?php endforeach; $a = $sub('sub_other'); ?>
+                <tr>
+                    <td class="sroi-in"><input type="text" name="addons[sub_other][name]" placeholder="อื่น ๆ (พิมพ์ชื่อรายการ)" value="<?= $h($a['name']) ?>" <?= $dis ?>></td>
+                    <?php foreach (['qty', 'price', 'cost'] as $c): ?>
+                        <td class="sroi-in"><input type="number" name="addons[sub_other][<?= $c ?>]" min="0" step="<?= $c === 'qty' ? '1' : '0.01' ?>" value="<?= $opt_num($a[$c]) ?>" <?= $dis ?>></td>
+                    <?php endforeach; ?>
+                </tr>
+            </tbody>
+        </table>
+
+        <details class="mt-2" <?= array_filter(array_keys($in['addons']), fn($k) => !str_starts_with($k, 'sub_')) ? 'open' : '' ?>>
+            <summary class="fw-bold">ค่าใช้จ่ายเพิ่มเติม (คาราโอเกะ / เครื่องดื่ม / ดนตรี)</summary>
+            <div class="table-responsive"><table class="sroi-table sroi-grid">
+                <thead><tr><th>รายการ</th><th>จำนวน</th><th>ราคาขาย/หน่วย</th><th>ต้นทุน/หน่วย</th></tr></thead>
+                <tbody>
+                <?php foreach (SROI_ADDONS as $key => $label): if (str_starts_with($key, 'sub_')) continue; $a = $in['addons'][$key] ?? ['qty' => null, 'price' => null, 'cost' => null, 'name' => '']; ?>
+                    <tr>
+                        <td <?= str_starts_with($key, 'other') ? 'class="sroi-in"' : '' ?>><?php if (str_starts_with($key, 'other')): ?><input type="text" name="addons[<?= $key ?>][name]" placeholder="<?= $label ?>" value="<?= $h($a['name']) ?>" <?= $dis ?>><?php else: ?><?= $label ?><?php endif; ?></td>
+                        <?php foreach (['qty', 'price', 'cost'] as $c): ?>
+                            <td class="sroi-in"><input type="number" name="addons[<?= $key ?>][<?= $c ?>]" min="0" step="<?= $c === 'qty' ? '1' : '0.01' ?>" value="<?= $opt_num($a[$c]) ?>" <?= $dis ?>></td>
+                        <?php endforeach; ?>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table></div>
+        </details>
+
+        <details class="mt-2" <?= array_filter($in['labor'], fn($l) => $l['qty'] !== null) ? 'open' : '' ?>>
+            <summary class="fw-bold">แรงงาน (ใส่เฉพาะงานที่มี)</summary>
+            <table class="sroi-table sroi-grid">
+                <thead><tr><th>รายการ</th><th>จำนวนคน</th><th>ค่าแรง/คน</th></tr></thead>
+                <tbody>
+                <?php foreach (SROI_LABOR_ROWS as $i => $label): ?>
+                    <tr><td><?= $label ?></td>
+                        <td class="sroi-in"><input type="number" name="labor[<?= $i ?>][qty]" min="0" step="1" value="<?= $opt_num($in['labor'][$i]['qty'] ?? null) ?>" <?= $dis ?>></td>
+                        <td class="sroi-in"><input type="number" name="labor[<?= $i ?>][rate]" min="0" step="0.01" value="<?= $opt_num($in['labor'][$i]['rate'] ?? null) ?>" <?= $dis ?>></td></tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </details>
+
         <div class="sroi-foot" id="sroiSaveState">
             <?php if ($ro): ?>
                 <i class="bi bi-lock"></i> อ่านอย่างเดียว
@@ -549,7 +822,151 @@ function sroiRenderForm(array $m, array $in, array $opt = []): void
             <?php endif; ?>
         </div>
     </form>
+    <?php sroiRenderCriteria($m); ?>
     <?php
+}
+
+/** เกณฑ์การวัด: ค่าตั้งต้น (ตามตารางใน Excel) ทับด้วยค่าที่แก้บนเว็บ */
+function sroiCriteria(mysqli $conn): array
+{
+    $events = [
+        ['เช่าห้องประชุมอย่างเดียว', .60, .50], ['ประชุมครึ่งวัน + Coffee Break', .50, .40], ['ประชุมเต็มวัน + อาหาร', .45, .40],
+        ['งานสัมมนาพร้อมห้องพัก', .40, .35], ['งานเลี้ยงบุฟเฟต์', .40, .35], ['งานเลี้ยงโต๊ะจีน', .40, .35], ['งานแต่งงาน', .45, .40],
+        ['งานเลี้ยงบริษัท / Staff Party', .40, .35], ['งานราชการ / หน่วยงานรัฐ', .35, .35], ['งานเลี้ยงรุ่น / งานสังสรรค์', .40, .35],
+    ];
+    $c = [
+        'approvers'     => ['ฝ่ายขาย', 'ฝ่ายขาย', 'ฝ่ายขาย', 'ผู้จัดการโรงแรม', 'กรรมการ', 'ห้ามขายตามนโยบายปกติ'],
+        'approval_note' => 'ฝ่ายขายสามารถปิดงานระดับ A+, A และ B ได้ทันที หากผ่านเงื่อนไขยอดขายขั้นต่ำและเพดานส่วนลดด้วย',
+        'events'        => $events,
+        'events_note'   => 'งานแต่ละประเภทมีโครงสร้างต้นทุนไม่เหมือนกัน จึงมีเป้าหมายกำไรแตกต่างกัน',
+        'target_margin' => .40,
+        'min_margin'    => .35,
+        'target_note'   => 'คำนวณหลังหักส่วนลด ของแถม และต้นทุนจัดสรรแล้ว ก่อนภาษีเงินได้นิติบุคคล',
+        'formula'       => "ROI ต่องาน = กำไรจากงาน ÷ ต้นทุนรวม × 100\nProfit Margin = กำไรจากงาน ÷ รายได้สุทธิ × 100\nเช่น ขายงานได้ 100,000 บาท ต้นทุน 60,000 บาท กำไร 40,000 บาท จะมี ROI 66.67% แต่ Profit Margin 40%",
+    ];
+    try {
+        $res = $conn->query("SELECT data FROM sroi_criteria WHERE skey = 'criteria'");
+        $row = $res ? $res->fetch_assoc() : null;
+        $saved = $row ? json_decode($row['data'], true) : null;
+        if (is_array($saved)) $c = array_merge($c, array_intersect_key($saved, $c));
+    } catch (mysqli_sql_exception $e) {
+        // ยังไม่ได้อัพเดทฐานข้อมูล ใช้ค่าตั้งต้น
+    }
+    return $c;
+}
+
+/** ROI ที่เท่ากับ Margin นี้ */
+function sroiRoiOfMargin(float $margin): ?float
+{
+    return $margin < 1 ? $margin / (1 - $margin) : null;
+}
+
+/** ระดับ → คีย์ใน sroi_settings (ใช้ทั้งคำนวณจริงและตารางเกณฑ์) */
+const SROI_GRADE_KEYS = ['A+' => 'grade_aplus', 'A' => 'grade_a', 'B' => 'grade_b', 'C' => 'grade_c', 'D' => 'board_min_margin'];
+
+function sroiRenderCriteria(array $m): void
+{
+    if (empty($m['criteria'])) return;
+    $c = $m['criteria'];
+    $s = $m['s'];
+    $h = fn($v) => htmlspecialchars((string) $v);
+    $p = fn($v) => rtrim(rtrim(number_format($v * 100, 2), '0'), '.') . '%';
+    $roi = fn($v) => ($r = sroiRoiOfMargin((float) $v)) === null ? '-' : $p($r);
+    $range = function (array $limits, int $i, callable $fmt) {
+        if ($i === 0) return $fmt($limits[0]) . ' ขึ้นไป';
+        if ($i === count($limits)) return 'ต่ำกว่า ' . $fmt($limits[$i - 1]);
+        return $fmt($limits[$i]) . ' – ต่ำกว่า ' . $fmt($limits[$i - 1]);
+    };
+    $limits = array_map(fn($k) => (float) $s[$k], array_values(SROI_GRADE_KEYS));
+    $grades = [...array_keys(SROI_GRADE_KEYS), 'F'];
+    ?>
+    <details class="sroi-criteria" style="margin-top:12px">
+        <summary style="cursor:pointer;font-weight:600">เกณฑ์การวัด (กดเพื่อดู)</summary>
+        <div class="table-responsive mt-2"><table class="sroi-table sroi-grid">
+            <thead><tr><th colspan="4">ตารางเกณฑ์อนุมัติการขาย</th></tr></thead>
+            <tbody>
+                <tr><td><b>ระดับ</b></td><td><b>Margin หลังส่วนลด</b></td><td><b>ROI หลังส่วนลด</b></td><td><b>อำนาจอนุมัติ</b></td></tr>
+                <?php foreach ($grades as $i => $g): ?>
+                    <tr><td><?= $g ?></td><td><?= $range($limits, $i, $p) ?></td><td><?= $range($limits, $i, $roi) ?></td><td><?= $h($c['approvers'][$i] ?? '') ?></td></tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table></div>
+        <div class="small text-muted"><?= $h($c['approval_note']) ?></div>
+        <div class="table-responsive mt-2"><table class="sroi-table sroi-grid">
+            <thead><tr><th colspan="4">ROI เป้าหมายแยกตามประเภทงาน</th></tr></thead>
+            <tbody>
+                <tr><td><b>ประเภทงาน</b></td><td><b>Margin เป้าหมาย</b></td><td><b>ROI เป้าหมาย</b></td><td><b>Margin ขั้นต่ำฝ่ายขาย</b></td></tr>
+                <?php foreach ($c['events'] as [$name, $target, $min]): ?>
+                    <tr><td><?= $h($name) ?></td><td><?= $p($target) ?></td><td><?= $roi($target) ?></td><td><?= $p($min) ?></td></tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table></div>
+        <div class="small text-muted"><?= $h($c['events_note']) ?></div>
+        <div class="table-responsive mt-2"><table class="sroi-table sroi-grid">
+            <thead><tr><th colspan="3">เป้าหมายมาตรฐานของโรงแรม</th></tr></thead>
+            <tbody>
+                <tr><td></td><td><b>Profit Margin</b></td><td><b>ROI</b></td></tr>
+                <tr><td>เป้าหมาย</td><td><?= $p($c['target_margin']) ?></td><td><?= $roi($c['target_margin']) ?></td></tr>
+                <tr><td>ขั้นต่ำที่ฝ่ายขายปิดงานเองได้</td><td><?= $p($c['min_margin']) ?></td><td><?= $roi($c['min_margin']) ?></td></tr>
+            </tbody>
+        </table></div>
+        <div class="small text-muted"><?= $h($c['target_note']) ?></div>
+        <div class="small mt-2"><?= nl2br($h($c['formula'])) ?></div>
+    </details>
+    <?php
+}
+
+/** ข้อความอธิบายสูตรและตัวเลขที่ใช้ของแต่ละช่องใน "02 สรุปผลอัตโนมัติ" */
+function sroiSummaryTips(array $r): array
+{
+    $c  = $r['calc'];
+    $in = $r['inputs'];
+    $m  = fn($n) => number_format((float) $n, 2);
+    $p  = fn($n) => sroiPct((float) $n);
+    $v  = $m(1 + $c['vat']);
+    $guests = number_format($in['guests']);
+    $units  = number_format($r['E4']);
+    $actual = $in['price_basis'] === 'actual';
+    $pct_cost = $p($c['pct_sum']);
+
+    $t = [];
+    $t['E4'] = "จำนวนแขก ÷ คนต่อหน่วย (ปัดขึ้น)\n$guests ÷ {$c['per_unit']} = $units หน่วย";
+    $t['pkg'] = "หน่วย × ราคา/หน่วย + ค่าห้อง (รวม VAT)\n$units × {$m($c['food_price'])} + {$m($c['room_fee'])} = {$m($r['package_price_vat'])}";
+    $t['E5'] = ($actual ? 'ราคาจริงในระบบ' : 'ราคาตามแพ็กเกจ') . " + แพ็กเกจย่อย/ค่าใช้จ่ายเพิ่มเติม + รายรับอื่น + รายรับในบัญชีงาน\n"
+        . ($actual ? '' : "ราคาตามแพ็กเกจ = $units × {$m($c['food_price'])} + ค่าห้อง {$m($c['room_fee'])}\n")
+        . "{$m($c['base_vat'])} + {$m($r['addon_rev'])} + {$m($c['extra_income'])} + {$m($r['ledger_income'])} = {$m($r['E5'])}";
+    $t['E6'] = "ราคาขายรวม VAT ÷ (1 + VAT)\n{$m($r['E5'])} ÷ $v = {$m($r['E6'])}";
+    $t['addon'] = "ผลรวม จำนวน × ราคาขาย/หน่วย ของแพ็กเกจย่อยและค่าใช้จ่ายเพิ่มเติม\n= {$m($r['addon_rev'])} (รวม VAT)";
+    $t['E7'] = "(ราคาฐาน × ส่วนลด % + ส่วนลดเงินสด) ÷ (1 + VAT)\n({$m($c['base_vat'])} × {$p($in['discount_pct'])} + {$m($in['cash_discount_vat'])}) ÷ $v = {$m($r['E7'])}";
+    $t['E8'] = "รายได้ก่อน VAT ก่อนลด − ส่วนลดก่อน VAT\n{$m($r['E6'])} − {$m($r['E7'])} = {$m($r['E8'])}";
+    $lines = [];
+    foreach (SROI_COSTS as $k => $label) if ($r['H'][$k] != 0) $lines[] = "$label {$m($r['H'][$k])}" . (isset($in['overrides'][$k]) ? ' (แก้เอง)' : '');
+    if ($r['H']['extra'] != 0) $lines[] = "ต้นทุนพิเศษ {$m($r['H']['extra'])}";
+    $t['E9'] = "ผลรวมตาราง 03\n" . implode("\n", $lines) . "\nรวม = {$m($r['E9'])}";
+    $t['E10'] = "รายได้สุทธิ − ต้นทุนรวม\n{$m($r['E8'])} − {$m($r['E9'])} = {$m($r['E10'])}";
+    $t['E11'] = "กำไรหลังต้นทุน ÷ รายได้สุทธิ\n{$m($r['E10'])} ÷ {$m($r['E8'])} = {$p($r['E11'])}";
+    $t['E12'] = "กำไรหลังต้นทุน ÷ ต้นทุนรวม\n{$m($r['E10'])} ÷ {$m($r['E9'])} = {$p($r['E12'])}";
+    if (!empty($r['actual']['done'])) {
+        $a = $r['actual'];
+        $t['actual'] = "กำไรจริง ÷ ต้นทุนจริง (ตัวเลขที่บัญชีกรอก)\nรายได้สุทธิจริง {$m($a['profit'] + $a['cost'])} − ต้นทุนจริง {$m($a['cost'])} = กำไร {$m($a['profit'])}\n"
+            . "{$m($a['profit'])} ÷ {$m($a['cost'])} = " . sroiPct($a['roi']);
+    } else {
+        $t['actual'] = 'กำไรจริง ÷ ต้นทุนจริง — จะคำนวณเมื่อบัญชีกรอกตัวเลขจริง';
+    }
+    $t['E13'] = "ค่าจากข้อมูลหลักของแพ็กเกจ \"{$r['package']['name']}\"\nMargin เป้าหมาย = " . $p($r['E13']);
+    $t['E14'] = "ค่าจากข้อมูลหลักของแพ็กเกจ \"{$r['package']['name']}\"\nMargin ขั้นต่ำ = " . $p($r['E14']);
+    $need = 1 - $r['E14'] - $c['pct_sum'];
+    $t['E15'] = "ค่าที่มากที่สุดของ 3 ค่า\n1) ยอดขั้นต่ำช่วง{$in['time_slot']} {$m($c['slot_min'])}\n2) ราคาขั้นต่ำเดิม {$m($c['prior_min'])}\n"
+        . "3) ต้นทุนคงที่ ÷ (1 − Margin ขั้นต่ำ − ต้นทุนแบบ %)\n    {$m($c['fixed_costs'])} ÷ (1 − {$p($r['E14'])} − $pct_cost) = " . ($need > 0 ? $m($c['fixed_costs'] / $need) : '-')
+        . "\nผลลัพธ์ = {$m($r['E15'])}";
+    $t['E16'] = "ค่าที่น้อยกว่าระหว่าง (งบคงเหลือ) กับ (รายได้เกินยอดขั้นต่ำ) × (1 + VAT) ไม่ต่ำกว่า 0\n"
+        . "งบคงเหลือ: {$m($r['E18'])} − {$m($r['E7'])} − ของแถม {$m($r['gifts'])} = {$m($r['E18'] - $r['E7'] - $r['gifts'])}\n"
+        . "เกินขั้นต่ำ: {$m($r['E8'])} − {$m($r['E15'])} = {$m($r['E8'] - $r['E15'])}\nผลลัพธ์ = {$m($r['E16'])}";
+    $t['E18'] = "รายได้ก่อน VAT ก่อนลด × เพดาน %\nเพดาน = ค่าที่น้อยกว่าของ ช่วงเวลา {$p($r['day_cap'])} กับ ขั้นตาม Margin ก่อนลด {$p($r['tier_cap'])}\n"
+        . "{$m($r['E6'])} × {$p(min($r['day_cap'], $r['tier_cap']))} = {$m($r['E18'])}";
+    $t['E19'] = "รายได้ก่อนลด × (1 − ต้นทุนแบบ %) − ต้นทุนฐานไม่รวมของแถม\n{$m($r['E6'])} × (1 − $pct_cost) − {$m($r['H21'])} = {$m($r['E19'])}";
+    $t['E20'] = "กำไรก่อนส่วนลด/ของแถม ÷ รายได้ก่อน VAT ก่อนลด\n{$m($r['E19'])} ÷ {$m($r['E6'])} = {$p($r['E20'])}";
+    return $t;
 }
 
 /** 02 สรุปผลอัตโนมัติ + 03 รายละเอียดต้นทุน */
@@ -559,6 +976,15 @@ function sroiRenderResult(array $r): void
     $cls = ['success' => 'sroi-st-ok', 'info' => 'sroi-st-gm', 'orange' => 'sroi-st-board', 'warning' => 'sroi-st-wait', 'danger' => 'sroi-st-no', 'secondary' => 'sroi-st-none'][$r['status_class']] ?? 'sroi-st-none';
     ?>
     <div id="sroiResult" class="sroi-result">
+        <div class="sroi-card">
+        <?php if ($r['ok']): $vc = ['success' => 'sroi-st-ok', 'warning' => 'sroi-st-wait', 'danger' => 'sroi-st-no'][$r['verdict_class']] ?? 'sroi-st-none'; ?>
+            <div class="sroi-status <?= $vc ?>">
+                <div class="sroi-status-label">ค่าพลัง : งานนี้ควรขายไหม</div>
+                <div class="sroi-power"><div class="sroi-power-bar"><span style="width:<?= (int) $r['score'] ?>%"></span></div><strong><?= (int) $r['score'] ?>/100</strong></div>
+                <div class="sroi-status-text"><?= htmlspecialchars($r['verdict']) ?> <small>· ระดับ <?= htmlspecialchars($r['grade']) ?></small></div>
+                <?php if ($r['gap'] > 0.005): ?><div class="small">ต้องเพิ่มยอดอีก <?= $money($r['gap']) ?> บาท (ก่อน VAT) ถึงขั้นต่ำ</div><?php endif; ?>
+            </div>
+        <?php endif; ?>
         <div class="sroi-status <?= $cls ?>">
             <div class="sroi-status-label">สถานะอนุมัติ</div>
             <div class="sroi-status-text"><?= htmlspecialchars($r['status']) ?></div>
@@ -566,53 +992,58 @@ function sroiRenderResult(array $r): void
                 <ul class="sroi-reasons"><?php foreach ($r['reasons'] as $why): ?><li><?= htmlspecialchars($why) ?></li><?php endforeach; ?></ul>
             <?php endif; ?>
         </div>
+        </div>
         <?php if (!$r['ok']): ?>
             <div class="text-muted small p-3">เลือกแพ็กเกจและกรอกจำนวนแขกในช่องสีฟ้า ระบบจะคำนวณต้นทุน กำไร และสถานะอนุมัติให้อัตโนมัติ</div>
+            <?php foreach (($r['inputs']['overrides'] ?? []) as $k => $v): ?>
+                <input type="hidden" form="sroiForm" name="overrides[<?= htmlspecialchars($k) ?>]" value="<?= (float) $v ?>">
+            <?php endforeach; ?>
         </div>
         <?php return; endif; ?>
+        <?php
+        $tips = sroiSummaryTips($r);
+        $tip = fn($k) => 'data-tip="' . htmlspecialchars($tips[$k]) . '" tabindex="0"';
+        ?>
         <div class="row g-3">
             <div class="col-lg-6">
                 <table class="sroi-table">
                     <thead><tr><th colspan="2">02&nbsp; สรุปผลอัตโนมัติ</th></tr></thead>
                     <tbody>
-                        <tr><td>จำนวนหน่วยอาหาร</td><td class="sroi-calc num"><?= number_format($r['E4']) ?><?= (int) $r['package']['pax_per_unit'] > 1 ? ' <small class="text-muted">(' . (int) $r['package']['pax_per_unit'] . ' คน/หน่วย)</small>' : '' ?></td></tr>
-                        <tr><td>ราคาขายรวม VAT<?= $r['inputs']['price_basis'] === 'actual' ? ' <small class="text-muted">(ราคาจริง)</small>' : '' ?></td><td class="sroi-calc num"><?= $money($r['E5']) ?></td></tr>
+                        <tr><td>จำนวนหน่วยอาหาร</td><td class="sroi-calc num" <?= $tip('E4') ?>><?= number_format($r['E4']) ?><?= (int) $r['package']['pax_per_unit'] > 1 ? ' <small class="text-muted">(' . (int) $r['package']['pax_per_unit'] . ' คน/หน่วย)</small>' : '' ?></td></tr>
+                        <tr><td>ราคาขายรวม VAT<?= $r['inputs']['price_basis'] === 'actual' ? ' <small class="text-muted">(ราคาจริง)</small>' : '' ?></td><td class="sroi-calc num" <?= $tip('E5') ?>><?= $money($r['E5']) ?></td></tr>
                         <?php if ($r['inputs']['price_basis'] === 'actual'): ?>
-                            <tr class="sroi-sub"><td>ราคาตามแพ็กเกจ (อ้างอิง)</td><td class="num"><?= $money($r['package_price_vat']) ?></td></tr>
+                            <tr class="sroi-sub"><td>ราคาตามแพ็กเกจ (อ้างอิง)</td><td class="num" <?= $tip('pkg') ?>><?= $money($r['package_price_vat']) ?></td></tr>
                         <?php endif; ?>
-                        <tr><td>รายได้ก่อน VAT ก่อนลด</td><td class="sroi-calc num"><?= $money($r['E6']) ?></td></tr>
-                        <tr><td>ส่วนลดก่อน VAT</td><td class="sroi-calc num"><?= $money($r['E7']) ?></td></tr>
-                        <tr><td class="fw-bold">รายได้สุทธิ</td><td class="sroi-calc num fw-bold"><?= $money($r['E8']) ?></td></tr>
-                        <tr><td>ต้นทุนรวม</td><td class="sroi-calc num"><?= $money($r['E9']) ?></td></tr>
-                        <tr><td class="fw-bold">กำไรหลังต้นทุน</td><td class="sroi-calc num fw-bold <?= $r['E10'] >= 0 ? 'text-success' : 'text-danger' ?>"><?= $money($r['E10']) ?></td></tr>
-                        <tr><td class="fw-bold">Margin</td><td class="sroi-calc num fw-bold"><?= sroiPct($r['E11']) ?></td></tr>
-                        <tr><td class="fw-bold">ROI</td><td class="sroi-calc num fw-bold"><?= sroiPct($r['E12']) ?></td></tr>
-                        <tr><td>Margin เป้าหมาย</td><td class="sroi-calc num"><?= sroiPct($r['E13'], 0) ?></td></tr>
-                        <tr><td>Margin ขั้นต่ำ</td><td class="sroi-calc num"><?= sroiPct($r['E14'], 0) ?></td></tr>
-                        <tr><td>ยอดขั้นต่ำก่อน VAT</td><td class="sroi-calc num"><?= $money($r['E15']) ?></td></tr>
-                        <tr><td>ส่วนลดสูงสุดเพิ่มได้ (รวม VAT)</td><td class="sroi-calc num"><?= $money($r['E16']) ?></td></tr>
-                        <tr><td>งบส่วนลด+ของแถม</td><td class="sroi-calc num"><?= $money($r['E18']) ?> <small class="text-muted">(<?= sroiPct(min($r['day_cap'], $r['tier_cap']), 0) ?>)</small></td></tr>
-                        <tr><td>กำไรก่อนส่วนลด/ของแถม</td><td class="sroi-calc num"><?= $money($r['E19']) ?></td></tr>
-                        <tr><td>Margin ก่อนส่วนลด/ของแถม</td><td class="sroi-calc num"><?= sroiPct($r['E20']) ?></td></tr>
+                        <tr><td>รายได้ก่อน VAT ก่อนลด</td><td class="sroi-calc num" <?= $tip('E6') ?>><?= $money($r['E6']) ?></td></tr>
+                        <?php if ($r['addon_rev'] > 0): ?><tr class="sroi-sub"><td>&nbsp;&nbsp;↳ รวมแพ็กเกจย่อย/ค่าใช้จ่ายเพิ่มเติม (รวม VAT)</td><td class="num" <?= $tip('addon') ?>><?= $money($r['addon_rev']) ?></td></tr><?php endif; ?>
+                        <tr><td>ส่วนลดก่อน VAT</td><td class="sroi-calc num" <?= $tip('E7') ?>><?= $money($r['E7']) ?></td></tr>
+                        <tr><td class="fw-bold">รายได้สุทธิ</td><td class="sroi-calc num fw-bold" <?= $tip('E8') ?>><?= $money($r['E8']) ?></td></tr>
+                        <tr><td>ต้นทุนรวม</td><td class="sroi-calc num" <?= $tip('E9') ?>><?= $money($r['E9']) ?></td></tr>
+                        <tr><td class="fw-bold">กำไรหลังต้นทุน</td><td class="sroi-calc num fw-bold <?= $r['E10'] >= 0 ? 'text-success' : 'text-danger' ?>" <?= $tip('E10') ?>><?= $money($r['E10']) ?></td></tr>
+                        <tr><td class="fw-bold">Margin</td><td class="sroi-calc num fw-bold" <?= $tip('E11') ?>><?= sroiPct($r['E11']) ?></td></tr>
+                        <tr><td class="fw-bold">ROI (ประมาณการ)</td><td class="sroi-calc num fw-bold" <?= $tip('E12') ?>><?= sroiPct($r['E12']) ?></td></tr>
+                        <tr><td class="fw-bold">ROI ตามจริง (บัญชี)</td><td class="sroi-calc num fw-bold" <?= $tip('actual') ?>><?= !empty($r['actual']['done']) ? sroiPct($r['actual']['roi']) : '<span class="text-muted fw-normal">รอบัญชีกรอก</span>' ?></td></tr>
+                        <tr><td>Margin เป้าหมาย</td><td class="sroi-calc num" <?= $tip('E13') ?>><?= sroiPct($r['E13'], 0) ?></td></tr>
+                        <tr><td>Margin ขั้นต่ำ</td><td class="sroi-calc num" <?= $tip('E14') ?>><?= sroiPct($r['E14'], 0) ?></td></tr>
+                        <tr><td>ยอดขั้นต่ำก่อน VAT</td><td class="sroi-calc num" <?= $tip('E15') ?>><?= $money($r['E15']) ?></td></tr>
+                        <tr><td>ส่วนลดสูงสุดเพิ่มได้ (รวม VAT)</td><td class="sroi-calc num" <?= $tip('E16') ?>><?= $money($r['E16']) ?></td></tr>
+                        <tr><td>งบส่วนลด+ของแถม</td><td class="sroi-calc num" <?= $tip('E18') ?>><?= $money($r['E18']) ?> <small class="text-muted">(<?= sroiPct(min($r['day_cap'], $r['tier_cap']), 0) ?>)</small></td></tr>
+                        <tr><td>กำไรก่อนส่วนลด/ของแถม</td><td class="sroi-calc num" <?= $tip('E19') ?>><?= $money($r['E19']) ?></td></tr>
+                        <tr><td>Margin ก่อนส่วนลด/ของแถม</td><td class="sroi-calc num" <?= $tip('E20') ?>><?= sroiPct($r['E20']) ?></td></tr>
                     </tbody>
                 </table>
             </div>
             <div class="col-lg-6">
-                <?php
-                $H = $r['H'];
-                $rows = [
-                    ['อาหาร', $H['food']], ['แรงงานบริการ', $H['service']], ['แรงงานครัว', $H['kitchen']],
-                    ['น้ำไฟ', $H['utilities']], ['ทำความสะอาด', $H['cleaning']], ['วัสดุสิ้นเปลือง', $H['consumables']],
-                    ['AV/จัดสถานที่', $H['av']], ['ตกแต่งงานแต่ง', $H['decor']], ['ค่าใช้จ่ายคงที่จัดสรร', $H['fixed']],
-                    ['คอมมิชชั่น', $H['commission']], ['ค่ารับชำระ', $H['payment_fee']], ['สำรองความเสี่ยง', $H['risk']],
-                    ['ห้องแถม (ต้นทุนเพิ่ม)', $H['comp_room']], ['อาหารเช้าแถม', $H['breakfast']], ['ต้นทุนเสียโอกาสห้อง', $H['room_opp']],
-                ];
-                ?>
                 <table class="sroi-table">
                     <thead><tr><th colspan="2">03&nbsp; รายละเอียดต้นทุน (บาท)</th></tr></thead>
                     <tbody>
-                        <?php foreach ($rows as [$label, $v]): ?>
-                            <tr><td><?= $label ?></td><td class="sroi-calc num"><?= $money($v) ?></td></tr>
+                        <?php // ช่องในตารางนี้ส่งไปพร้อมฟอร์ม (form="sroiForm") : ว่าง = คำนวณอัตโนมัติ
+                        $H = $r['H'];
+                        foreach (SROI_COSTS as $k => $label): $ov = $r['inputs']['overrides'][$k] ?? null; ?>
+                            <tr>
+                                <td><?= $label ?><?= $ov !== null ? ' <small class="text-primary">(แก้เอง)</small>' : '' ?></td>
+                                <td class="sroi-in sroi-cost"><input type="number" min="0" step="0.01" form="sroiForm" name="overrides[<?= $k ?>]" value="<?= $ov === null ? '' : rtrim(rtrim(number_format($ov, 2, '.', ''), '0'), '.') ?>" placeholder="<?= $money($H[$k]) ?>" title="เว้นว่าง = คำนวณอัตโนมัติ"></td>
+                            </tr>
                         <?php endforeach; ?>
                         <tr><td>ต้นทุนพิเศษ</td><td class="sroi-calc num"><?= $money($H['extra']) ?></td></tr>
                         <?php if ($r['ledger_cost'] > 0): ?>
@@ -649,11 +1080,21 @@ function sroiStyles(): void
         .sroi-in select { text-align: left; }
         .sroi-in input:focus, .sroi-in select:focus { outline: 2px solid #0d6efd; background: #fff; }
         .sroi-in input:disabled, .sroi-in select:disabled { color: #333; opacity: 1; }
+        .sroi-cost input::placeholder { color: #222; opacity: 1; }
+        .sroi-cost input:not(:placeholder-shown) { color: #0a58ca; font-weight: 700; }
+        td[data-tip] { position: relative; cursor: help; }
+        td[data-tip]:hover::after, td[data-tip]:focus::after {
+            content: attr(data-tip); position: absolute; right: 0; top: 100%; z-index: 30; width: max-content; max-width: min(440px, 85vw);
+            white-space: pre-wrap; text-align: left; font-weight: 400; font-size: 13px; line-height: 1.5; color: #fff; background: #17354A;
+            border-radius: 6px; padding: 8px 12px; box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; }
+        @media print { td[data-tip]::after { display: none; } }
         .sroi-calc { background: #E6F0E8 !important; }
         .sroi-sub td { font-size: 12px; color: #555; background: #fafafa; }
         .sroi-total td { background: #17354A !important; color: #fff; font-weight: 700; }
         .sroi-foot { font-size: 12px; color: #666; margin-top: 4px; min-height: 18px; }
         .sroi-status { border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; border: 1px solid transparent; }
+        .sroi-card { display: flex; flex-wrap: wrap; align-items: stretch; margin-bottom: 12px; border: 1px solid #dee2e6; border-radius: 8px; overflow: hidden; }
+        .sroi-card > .sroi-status { flex: 1 1 240px; margin: 0; border: 0; border-radius: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .sroi-status-label { font-size: 12px; opacity: .8; }
         .sroi-status-text { font-size: 22px; font-weight: 700; line-height: 1.3; }
         .sroi-reasons { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
@@ -663,6 +1104,12 @@ function sroiStyles(): void
         .sroi-st-wait  { background: #fff3cd; color: #664d03; border-color: #ffe69c; }
         .sroi-st-no    { background: #f8d7da; color: #842029; border-color: #f1aeb5; }
         .sroi-st-none  { background: #f1f3f5; color: #495057; border-color: #dee2e6; }
+        .sroi-grid { font-size: 12px; }
+        .sroi-grid td.sroi-in { width: auto; }
+        .sroi-grid td.sroi-in input { min-width: 60px; }
+        .sroi-power { display: flex; align-items: center; gap: 10px; margin: 4px 0; font-size: 22px; }
+        .sroi-power-bar { flex: 1; height: 18px; background: rgba(0,0,0,.12); border-radius: 9px; overflow: hidden; }
+        .sroi-power-bar span { display: block; height: 100%; background: currentColor; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .sroi-result.loading { opacity: .55; transition: opacity .15s; }
         @media print { .sroi-in input, .sroi-in select { appearance: none; } }
     </style>
@@ -680,9 +1127,33 @@ function sroiScript(bool $autosave): void
         const action = <?= $autosave ? "'save'" : "'calc'" ?>;
         let timer = null, seq = 0;
 
+        const isCost = el => el && el.form === form && el.name && el.name.startsWith('overrides[');
+        const readonly = !!form.querySelector('[name=time_slot]')?.disabled;
+        function lockCosts() { if (readonly) document.querySelectorAll('#sroiResult input').forEach(i => i.disabled = true); }
+        // วาดผลใหม่โดยไม่ให้หลุดจากช่องต้นทุนที่กำลังพิมพ์
+        function paint(html) {
+            const cur = document.getElementById('sroiResult');
+            if (!cur) return;
+            const a = document.activeElement;
+            const keep = isCost(a) ? { name: a.name, value: a.value, dirty: a.value !== a.defaultValue } : null;
+            cur.outerHTML = html;
+            lockCosts();
+            if (!keep) return;
+            const el = [...form.elements].find(e => e.name === keep.name);
+            if (!el) return;
+            el.focus();
+            if (keep.dirty && el.value !== keep.value) {
+                el.value = keep.value;
+                el.addEventListener('blur', () => send(), { once: true });
+            }
+        }
+        lockCosts();
+        document.addEventListener('change', e => {
+            if (isCost(e.target) && !form.contains(e.target)) { clearTimeout(timer); timer = setTimeout(send, 150); }
+        });
+
         function send() {
             const fd = new FormData(form);
-            fd.set('occupancy', (parseFloat(fd.get('occupancy_pct')) || 0) / 100);
             const my = ++seq;
             const box = document.getElementById('sroiResult');
             if (box) box.classList.add('loading');
@@ -697,8 +1168,7 @@ function sroiScript(bool $autosave): void
                         if (box) box.classList.remove('loading');
                         return;
                     }
-                    const cur = document.getElementById('sroiResult');
-                    if (cur) cur.outerHTML = d.html;
+                    paint(d.html);
                     if (state && d.saved_text) state.innerHTML = d.saved_text;
                 })
                 .catch(() => { if (state) state.innerHTML = '<span class="text-danger">เชื่อมต่อไม่ได้</span>'; });
@@ -706,9 +1176,47 @@ function sroiScript(bool $autosave): void
         form.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(send, 500); });
         form.addEventListener('change', () => { clearTimeout(timer); timer = setTimeout(send, 150); });
         // ให้หน้าอื่นสั่งคำนวณใหม่ได้ (เช่น หลังเพิ่ม/ลบรายการบัญชี)
-        window.sroiRecalc = function () { fetch('api/sales_roi.php?action=calc', { method: 'POST', body: (function(){ const fd = new FormData(form); fd.set('occupancy', (parseFloat(fd.get('occupancy_pct')) || 0) / 100); return fd; })() })
-            .then(r => r.json()).then(d => { if (d.ok) { const cur = document.getElementById('sroiResult'); if (cur) cur.outerHTML = d.html; } }); };
+        window.sroiRecalc = function () { fetch('api/sales_roi.php?action=calc', { method: 'POST', body: new FormData(form) })
+            .then(r => r.json()).then(d => { if (d.ok) paint(d.html); }); };
     })();
+    </script>
+    <?php
+}
+
+/** ฟอร์ม "ROI ตามจริง" สำหรับฝ่ายบัญชี */
+function sroiRenderActualForm(array $actual, int $function_id, bool $can_edit): void
+{
+    $dis = $can_edit ? '' : 'disabled';
+    ?>
+    <form id="sroiActualForm" class="mt-3" autocomplete="off">
+        <input type="hidden" name="function_id" value="<?= $function_id ?>">
+        <table class="sroi-table" style="max-width:560px">
+            <thead><tr><th colspan="2">ROI ตามจริง — บัญชีกรอกตัวเลขจริงหลังจบงาน</th></tr></thead>
+            <tbody>
+            <?php foreach (SROI_ACTUAL_FIELDS as $k => $label): $v = $actual['values'][$k] ?? null; ?>
+                <tr><td><?= $label ?></td><td class="sroi-in"><input type="number" name="<?= $k ?>" min="0" step="0.01" value="<?= $v === null ? '' : htmlspecialchars(number_format($v, 2, '.', '')) ?>" <?= $dis ?>></td></tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+        <div id="sroiActualSummary" class="mt-2">
+            <?php if ($actual['done']): ?>
+                ต้นทุนจริง <strong><?= number_format($actual['cost'], 2) ?></strong> · กำไรจริง <strong><?= number_format($actual['profit'], 2) ?></strong>
+                · Margin <strong><?= sroiPct($actual['margin']) ?></strong> · ROI ตามจริง <strong><?= sroiPct($actual['roi']) ?></strong>
+                · ค่าพลังจริง <strong><?= (int) $actual['score'] ?>/100</strong>
+            <?php else: ?>
+                <span class="text-muted">รอกรอกรายได้สุทธิจริงและต้นทุนอย่างน้อย 1 รายการ</span>
+            <?php endif; ?>
+        </div>
+        <?php if ($can_edit): ?><button type="submit" class="btn btn-primary btn-sm mt-2"><i class="bi bi-save"></i> บันทึกตัวเลขจริง</button> <span id="sroiActualState" class="small text-danger"></span><?php endif; ?>
+    </form>
+    <script>
+    document.getElementById('sroiActualForm')?.addEventListener('submit', function (e) {
+        e.preventDefault();
+        fetch('api/sales_roi.php?action=save_actual', { method: 'POST', body: new FormData(this) })
+            .then(r => r.json())
+            .then(d => { if (d.ok) location.reload(); else document.getElementById('sroiActualState').textContent = d.message || 'บันทึกไม่สำเร็จ'; })
+            .catch(() => { document.getElementById('sroiActualState').textContent = 'เชื่อมต่อไม่ได้'; });
+    });
     </script>
     <?php
 }

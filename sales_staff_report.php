@@ -55,7 +55,7 @@ $quote_approved_count = count(array_filter($quotes, fn($q) => $q['status'] === '
 
 // ===== 3. งาน EO ที่เปิดจริง + ต้นทุน/กำไร/ROI ต่องาน (ROI ที่ sales คุมได้ = ราคาขาย vs ต้นทุนจริงของงานนั้น) =====
 $stmt = $conn->prepare("SELECT f.id, f.quotation_id, f.function_code, f.function_name, f.booking_name, f.pax, f.total_amount, f.deposit,
-                                f.approve, f.status, f.start_time, c.company_name, ft.type_name AS function_type_name
+                                f.approve, f.status, f.start_time, f.end_time, c.company_name, ft.type_name AS function_type_name
                          FROM functions f
                          LEFT JOIN companies c ON f.company_id = c.id
                          LEFT JOIN function_types ft ON f.function_type_id = ft.id
@@ -99,6 +99,9 @@ foreach ($jobs as $i => $j) {
     $jobs[$i]['job_profit'] = $has_roi ? $sr['E10'] : null;
     $jobs[$i]['job_roi']    = $has_roi ? $sr['E12'] * 100 : null;
     $jobs[$i]['job_margin'] = $has_roi ? $sr['E11'] * 100 : null;
+    $jobs[$i]['job_score']  = $has_roi ? $sr['score'] : null;
+    $jobs[$i]['job_verdict'] = $has_roi ? $sr['verdict'] : '';
+    $jobs[$i]['job_actual_roi'] = !empty($sr['actual']['done']) && $sr['actual']['roi'] !== null ? $sr['actual']['roi'] * 100 : null;
     $jobs[$i]['job_status'] = $has_roi ? $sr['status'] : 'ยังไม่เลือกแพ็กเกจ';
     $jobs[$i]['job_color']  = $has_roi ? sroiStatusColor($sr['status_class']) : '#999';
 
@@ -362,13 +365,15 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
             <th style="width:9%">กำไร</th>
             <th style="width:6%">Margin</th>
             <th style="width:6%">ROI</th>
+            <th style="width:6%">ROI ตามจริง</th>
+            <th style="width:9%">ค่าพลัง</th>
             <th style="width:9%">สถานะอนุมัติ ROI</th>
             <th style="width:8%">สถานะ</th>
         </tr>
     </thead>
     <tbody>
         <?php if (empty($jobs)): ?>
-        <tr><td colspan="12" style="text-align:center;padding:10px;color:#999;">ไม่มีงานที่เปิด EO ในเดือนนี้</td></tr>
+        <tr><td colspan="14" style="text-align:center;padding:10px;color:#999;">ไม่มีงานที่เปิด EO ในเดือนนี้</td></tr>
         <?php else: ?>
             <?php foreach ($jobs as $i => $j): ?>
             <tr class="<?= $i % 2 == 1 ? 'alt' : '' ?>">
@@ -386,6 +391,8 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
                 <td class="amount" style="font-weight:700;color:<?= $j['job_color'] ?>">
                     <?= $j['job_roi'] === null ? '-' : number_format($j['job_roi'], 1) . '%' ?>
                 </td>
+                <td class="amount"><?= $j['job_actual_roi'] === null ? '-' : number_format($j['job_actual_roi'], 1) . '%' ?></td>
+                <td style="text-align:center;font-size:10px;"><?php if ($j['job_score'] === null): ?>-<?php else: ?><strong><?= (int) $j['job_score'] ?>/100</strong><br><?= $h($j['job_verdict']) ?><?php endif; ?></td>
                 <td style="text-align:center;font-weight:700;font-size:10px;color:<?= $j['job_color'] ?>"><?= $h($j['job_status']) ?></td>
                 <td style="text-align:center;">
                     <span style="background:<?= $status_color[$j['status']] ?? '#e2e3e5' ?>;padding:2px 6px;border-radius:3px;font-size:10px;">
