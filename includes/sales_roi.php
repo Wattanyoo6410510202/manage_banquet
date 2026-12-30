@@ -32,6 +32,9 @@ const SROI_ADDONS = [
     'sub_room2'    => 'ห้องจัดเลี้ยง/ประชุม 2',
     'sub_guest1'   => 'ห้องพักโรงแรม 1',
     'sub_guest2'   => 'ห้องพักโรงแรม 2',
+    'sub_guest3'   => 'ห้องพักโรงแรม 3',
+    'sub_guest4'   => 'ห้องพักโรงแรม 4',
+    'sub_guest5'   => 'ห้องพักโรงแรม 5',
     'sub_other'    => 'อื่น ๆ',
 ];
 const SROI_LABOR_ROWS = ['แรงงานครัว', 'แรงงานบริการ', 'แรงงานอื่น ๆ'];
@@ -753,7 +756,7 @@ function sroiRenderForm(array $m, array $in, array $opt = []): void
             <?php
             $halls = $m['halls'] ?? [];
             $guest_names = array_column($m['rooms'], 'name');
-            foreach (['sub_room1', 'sub_room2', 'sub_guest1', 'sub_guest2'] as $key): $a = $sub($key);
+            foreach (preg_grep('/^sub_(room|guest)/', array_keys(SROI_ADDONS)) as $key): $a = $sub($key);
                 $is_guest = str_starts_with($key, 'sub_guest'); ?>
                 <tr>
                     <td class="sroi-in">
@@ -969,6 +972,51 @@ function sroiSummaryTips(array $r): array
     return $t;
 }
 
+/**
+ * ช่องที่แต่ละสูตรใน 02 ใช้คำนวณ (ไฮไลต์ตอนชี้เมาส์) — ให้ตรงกับ sroiSummaryTips()
+ * "E6" = ช่องผลลัพธ์ที่มี data-k, "f:guests" = ช่องกรอกตาม name
+ */
+function sroiSummaryUses(array $r): array
+{
+    $in = $r['inputs'];
+    // ช่อง "แก้เอง" ที่เว้นว่าง = ค่ามาจากแพ็กเกจ
+    $own = fn($k) => $in[$k] === null ? 'f:package_id' : "f:$k";
+    $package = ['E4', $own('price_unit'), $own('room_fee')];
+    $base = $in['price_basis'] === 'actual' ? ['f:price_basis'] : $package;
+
+    $addons = [];
+    foreach ($in['addons'] as $k => $a) {
+        if ($a['qty'] > 0) array_push($addons, "f:addons[$k][qty]", "f:addons[$k][price]");
+    }
+    $costs = $r['H']['extra'] != 0 ? ['extra'] : [];
+    foreach (SROI_COSTS as $k => $label) if ($r['H'][$k] != 0) $costs[] = "f:overrides[$k]";
+    $gifts = ['f:overrides[comp_room]', 'f:overrides[breakfast]'];
+    $actual = [];
+    foreach (($r['actual']['values'] ?? []) as $k => $v) if ($v !== null) $actual[] = "f:$k";
+
+    return [
+        'E4'  => ['f:guests', 'f:package_id'],
+        'pkg' => $package,
+        'E5'  => [...$base, ...$addons, 'f:extra_income_vat', 'ledger_income'],
+        'E6'  => ['E5'],
+        'addon' => $addons,
+        'E7'  => [...$base, 'f:discount_percent', 'f:cash_discount_vat'],
+        'E8'  => ['E6', 'E7'],
+        'E9'  => $costs,
+        'E10' => ['E8', 'E9'],
+        'E11' => ['E10', 'E8'],
+        'E12' => ['E10', 'E9'],
+        'actual' => $actual,
+        'E13' => ['f:package_id'],
+        'E14' => ['f:package_id'],
+        'E15' => ['f:time_slot', 'f:prior_min_price', 'E14', 'H21', ...$gifts],   // ต้นทุนคงที่ = H21 + ของแถม
+        'E16' => ['E18', 'E7', 'E8', 'E15', ...$gifts],
+        'E18' => ['E6', 'f:time_slot', 'E20'],
+        'E19' => ['E6', 'H21'],
+        'E20' => ['E19', 'E6'],
+    ];
+}
+
 /** 02 สรุปผลอัตโนมัติ + 03 รายละเอียดต้นทุน */
 function sroiRenderResult(array $r): void
 {
@@ -1002,7 +1050,8 @@ function sroiRenderResult(array $r): void
         <?php return; endif; ?>
         <?php
         $tips = sroiSummaryTips($r);
-        $tip = fn($k) => 'data-tip="' . htmlspecialchars($tips[$k]) . '" tabindex="0"';
+        $uses = sroiSummaryUses($r);
+        $tip = fn($k) => 'data-k="' . $k . '" data-uses="' . htmlspecialchars(implode(' ', array_unique($uses[$k]))) . '" data-tip="' . htmlspecialchars($tips[$k]) . '" tabindex="0"';
         ?>
         <div class="row g-3">
             <div class="col-lg-6">
@@ -1045,14 +1094,14 @@ function sroiRenderResult(array $r): void
                                 <td class="sroi-in sroi-cost"><input type="number" min="0" step="0.01" form="sroiForm" name="overrides[<?= $k ?>]" value="<?= $ov === null ? '' : rtrim(rtrim(number_format($ov, 2, '.', ''), '0'), '.') ?>" placeholder="<?= $money($H[$k]) ?>" title="เว้นว่าง = คำนวณอัตโนมัติ"></td>
                             </tr>
                         <?php endforeach; ?>
-                        <tr><td>ต้นทุนพิเศษ</td><td class="sroi-calc num"><?= $money($H['extra']) ?></td></tr>
+                        <tr><td>ต้นทุนพิเศษ</td><td class="sroi-calc num" data-k="extra"><?= $money($H['extra']) ?></td></tr>
                         <?php if ($r['ledger_cost'] > 0): ?>
                             <tr class="sroi-sub"><td>&nbsp;&nbsp;↳ รายจ่ายที่บันทึกในบัญชีงาน</td><td class="num"><?= $money($r['ledger_cost']) ?></td></tr>
                         <?php endif; ?>
                         <tr class="sroi-total"><td>รวมต้นทุน</td><td class="num"><?= $money($r['H20']) ?></td></tr>
-                        <tr><td>ต้นทุนฐานไม่รวม % รายได้/ของแถม</td><td class="sroi-calc num"><?= $money($r['H21']) ?></td></tr>
+                        <tr><td>ต้นทุนฐานไม่รวม % รายได้/ของแถม</td><td class="sroi-calc num" data-k="H21"><?= $money($r['H21']) ?></td></tr>
                         <?php if ($r['ledger_income'] > 0): ?>
-                            <tr class="sroi-sub"><td>รายรับเพิ่มในบัญชีงาน (รวมในราคาขาย)</td><td class="num"><?= $money($r['ledger_income']) ?></td></tr>
+                            <tr class="sroi-sub"><td>รายรับเพิ่มในบัญชีงาน (รวมในราคาขาย)</td><td class="num" data-k="ledger_income"><?= $money($r['ledger_income']) ?></td></tr>
                         <?php endif; ?>
                     </tbody>
                 </table>
@@ -1087,7 +1136,17 @@ function sroiStyles(): void
             content: attr(data-tip); position: absolute; right: 0; top: 100%; z-index: 30; width: max-content; max-width: min(440px, 85vw);
             white-space: pre-wrap; text-align: left; font-weight: 400; font-size: 13px; line-height: 1.5; color: #fff; background: #17354A;
             border-radius: 6px; padding: 8px 12px; box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; }
-        @media print { td[data-tip]::after { display: none; } }
+        /* สูตรที่ใช้ช่องด้านล่างตัวเอง: วางคำอธิบายไว้ด้านขวา ไม่ให้บังช่องที่ไฮไลต์ */
+        @media (min-width: 992px) {
+            td[data-k="E16"]:hover::after, td[data-k="E16"]:focus::after, td[data-k="E18"]:hover::after, td[data-k="E18"]:focus::after {
+                right: auto; left: calc(100% + 8px); top: 0; max-width: min(360px, 26vw); }
+        }
+        .sroi-table td.sroi-hl { background: #FFE066 !important; box-shadow: inset 0 0 0 2px #E8590C; }
+        summary.sroi-hl { background: #FFE066; box-shadow: inset 0 0 0 2px #E8590C; }
+        @media print {
+            td[data-tip]::after { display: none; }
+            .sroi-table td.sroi-hl, summary.sroi-hl { box-shadow: none; }
+        }
         .sroi-calc { background: #E6F0E8 !important; }
         .sroi-sub td { font-size: 12px; color: #555; background: #fafafa; }
         .sroi-total td { background: #17354A !important; color: #fff; font-weight: 700; }
@@ -1138,6 +1197,7 @@ function sroiScript(bool $autosave): void
             const keep = isCost(a) ? { name: a.name, value: a.value, dirty: a.value !== a.defaultValue } : null;
             cur.outerHTML = html;
             lockCosts();
+            markUses(document.querySelector('#sroiResult td[data-uses]:hover'));
             if (!keep) return;
             const el = [...form.elements].find(e => e.name === keep.name);
             if (!el) return;
@@ -1148,6 +1208,31 @@ function sroiScript(bool $autosave): void
             }
         }
         lockCosts();
+
+        // ชี้ (หรือโฟกัส) ช่องใน 02 แล้วไฮไลต์ช่องที่ใช้คำนวณ
+        let marked = null;
+        function markUses(td) {
+            const act = document.activeElement;
+            td = td || (act && act.matches('td[data-uses]') ? act : null);
+            if (td === marked) return;
+            marked = td;
+            document.querySelectorAll('.sroi-hl').forEach(el => el.classList.remove('sroi-hl'));
+            if (!td) return;
+            td.dataset.uses.split(' ').filter(Boolean).forEach(key => {
+                const sel = key.startsWith('f:') ? '[name="' + key.slice(2) + '"]' : '#sroiResult [data-k="' + key + '"]';
+                document.querySelectorAll(sel).forEach(el => {
+                    const shut = el.closest('details:not([open])');   // อยู่ในส่วนที่พับไว้ ไฮไลต์หัวข้อแทน
+                    const box = shut ? shut.querySelector('summary') : el.closest('.sroi-table td');
+                    if (box) box.classList.add('sroi-hl');
+                });
+            });
+        }
+        const usesCell = e => e.target.closest ? e.target.closest('td[data-uses]') : null;
+        document.addEventListener('mouseover', e => markUses(usesCell(e)));
+        document.addEventListener('focusin', e => markUses(usesCell(e)));
+        document.addEventListener('focusout', () => setTimeout(() => markUses(document.querySelector('td[data-uses]:hover'))));
+        document.documentElement.addEventListener('mouseleave', () => markUses(null));
+
         document.addEventListener('change', e => {
             if (isCost(e.target) && !form.contains(e.target)) { clearTimeout(timer); timer = setTimeout(send, 150); }
         });
