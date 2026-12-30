@@ -12,11 +12,7 @@ function formatPhoneNumber($phone)
     return $phone;
 }
 
-function thaiDate($date) {
-    $thai_months = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
-    $d = new DateTime($date);
-    return $d->format('d') . ' ' . $thai_months[$d->format('n') - 1] . ' ' . ($d->format('Y') + 543);
-}
+include_once __DIR__ . "/includes/thai_date.php";
 ?>
 <?php
 // 1. ตรวจสอบ Role และ User

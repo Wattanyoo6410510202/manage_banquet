@@ -56,7 +56,7 @@ $quotations = $result['data'];
       "id": 19,
       "quote_no": "QT-20260704-1518",
       "status": "Approved",
-      "workflow_status": "Draft",
+      "workflow_status": null,
       "event_name": "งานสัมมนาและประชุม",
       "event_date": "2026-07-09",
       "expiry_date": "2026-07-09",
@@ -81,8 +81,8 @@ $quotations = $result['data'];
       "grand_total": 16650.00,
       "is_selected": false,
       "remarks": "",
-      "lead_source": "",
-      "result": "",
+      "lead_source": null,
+      "result": null,
       "created_by": 21,
       "approved_by": 17,
       "approved_at": "2026-07-04 14:20:56",
@@ -131,7 +131,7 @@ $quotations = $result['data'];
 | `id` | int | รหัสใบเสนอราคา |
 | `quote_no` | text | เลขที่เอกสาร |
 | `status` | text | `Draft` / `Sent` / `Approved` / `Cancelled` |
-| `workflow_status` | text \| null | สถานะ pipeline การติดตามงาน (เช่น Follow Up, ลูกค้าเซ็นยืนยัน ฯลฯ) |
+| `workflow_status` | null | เลิกใช้แล้ว เป็น `null` เสมอ |
 | `event_name` | text \| null | ชื่องาน |
 | `event_date` | date \| null | วันที่จัดงาน |
 | `expiry_date` | date \| null | วันหมดอายุใบเสนอราคา |
@@ -146,8 +146,7 @@ $quotations = $result['data'];
 | `grand_total` | numeric | ยอดรวมสุทธิ |
 | `is_selected` | boolean | ใบที่ถูกเลือกใช้งานจริงในโครงการ |
 | `remarks` | text \| null | หมายเหตุ |
-| `lead_source` | text \| null | ช่องทางที่ได้ลูกค้ามา |
-| `result` | text \| null | ผลการติดตามงาน |
+| `lead_source` / `result` | null | เลิกใช้แล้ว เป็น `null` เสมอ |
 | `created_by` / `approved_by` | int \| null | รหัสผู้ใช้งานภายในที่สร้าง/อนุมัติ |
 | `approved_at` / `created_at` / `updated_at` | datetime | เวลาที่เกี่ยวข้อง |
 | `items` | array | รายการอาหาร/บริการในใบนี้ |

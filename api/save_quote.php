@@ -2,6 +2,7 @@
 include "../config.php";
 include_once "../includes/quote_item_types.php";
 include_once "../includes/audit.php";
+include_once "../includes/quote_no.php";
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -29,24 +30,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $service_charge = floatval($_POST['service_charge'] ?? 0);
     $remarks     = $_POST['remarks'] ?? '';
     $lost_reason = $_POST['lost_reason'] ?? '';
-    $lead_source = $_POST['lead_source'] ?? '';
-    $result = $_POST['result'] ?? '';
-    $inspection_date = !empty($_POST['inspection_date']) ? $_POST['inspection_date'] : null;
-    $follow_up_date = !empty($_POST['follow_up_date']) ? $_POST['follow_up_date'] : null;
-    $approved_at = !empty($_POST['approved_at']) ? $_POST['approved_at'] : null;
     $created_by  = $_SESSION['user_id'] ?? null;
 
+    // ออกเลขทีละใบ กันสองคนกดบันทึกพร้อมกันแล้วได้เลขซ้ำ (ปล่อยล็อกเองเมื่อจบการเชื่อมต่อ)
+    $conn->query("SELECT GET_LOCK('manage_banquet_quote_no', 10)");
     $conn->begin_transaction();
 
     try {
-        // 2. ตรวจสอบเลขที่ใบเสนอราคาซ้ำ
-        $check_sql = "SELECT id FROM quotations WHERE quote_no = ?";
-        $check_stmt = $conn->prepare($check_sql);
-        $check_stmt->bind_param("s", $quote_no);
-        $check_stmt->execute();
-        if ($check_stmt->get_result()->num_rows > 0) {
-            $quote_no .= "-" . date('is'); // ถ้าซ้ำเติม นาที+วินาที
-        }
+        // 2. ออกเลขที่ใบเสนอราคา: ใช้เลขในฟอร์มถ้ายังว่าง ถ้ามีคนใช้ไปแล้วเลื่อนเป็นครั้งถัดไป
+        $quote_no = quoteNoNext($conn, $project_id, (string) $quote_no);
 
         // 3. ถ้ายังไม่มี project_id ให้สร้าง project ใหม่จาก event_name
         if (!$project_id && !empty($event_name)) {
@@ -62,13 +54,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             company_id, function_id, project_id, customer_id, quote_no, event_name, 
             event_date, expiry_date, subtotal, service_charge, discount, discount_note, vat, 
             grand_total, vat_type, status, remarks, lost_reason,
-            lead_source, result, inspection_date, follow_up_date, approved_at, created_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Draft', ?, ?, ?, ?, ?, ?, ?, ?)";
+            created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Draft', ?, ?, ?)";
 
         $stmt = $conn->prepare($sql_quote);
         
         $stmt->bind_param(
-            "iiiissssdddsddssssssssi",
+            "iiiissssdddsddsssi",
             $company_id,
             $function_id,
             $project_id,
@@ -86,11 +78,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $vat_type,
             $remarks,
             $lost_reason,
-            $lead_source,
-            $result,
-            $inspection_date,
-            $follow_up_date,
-            $approved_at,
             $created_by
         );
         $stmt->execute();
@@ -120,6 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $conn->commit();
+        $conn->query("SELECT RELEASE_LOCK('manage_banquet_quote_no')");
         audit_log($conn, 'create', 'quotation', $last_quote_id, "สร้างใบเสนอราคา $quote_no: $event_name");
 
         // LINE แจ้ง GM/Admin ว่ามีใบเสนอราคาใหม่รออนุมัติ

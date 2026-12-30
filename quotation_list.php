@@ -26,6 +26,21 @@ if ($search !== '') {
     $search_esc = $conn->real_escape_string($search);
     $where_parts[] = "(q.quote_no LIKE '%$search_esc%' OR c.cust_name LIKE '%$search_esc%' OR c.cust_contact_name LIKE '%$search_esc%' OR f.function_name LIKE '%$search_esc%' OR p.project_name LIKE '%$search_esc%')";
 }
+
+// กรองช่วงวันที่ (เว้นว่างข้างใดข้างหนึ่งได้) เลือกได้ว่าจะกรองจากวันที่ออกใบ หรือวันจัดงาน
+$date_types = ['created' => ['วันที่ออก', 'q.created_at'], 'event' => ['วันจัดงาน', 'q.event_date']];
+$date_type = is_string($_GET['d_type'] ?? null) && isset($date_types[$_GET['d_type']]) ? $_GET['d_type'] : 'created';
+$ql_date = function ($v): string {
+    $d = is_string($v) ? DateTime::createFromFormat('!Y-m-d', $v) : false;
+    return $d && $d->format('Y-m-d') === $v ? $v : '';
+};
+$date_from = $ql_date($_GET['d_from'] ?? '');
+$date_to   = $ql_date($_GET['d_to'] ?? '');
+if ($date_from !== '' && $date_to !== '' && $date_from > $date_to) [$date_from, $date_to] = [$date_to, $date_from];
+$date_col = $date_types[$date_type][1];
+if ($date_from !== '') $where_parts[] = "$date_col >= '$date_from'";
+if ($date_to !== '')   $where_parts[] = "$date_col < '$date_to' + INTERVAL 1 DAY";   // รวมทั้งวันสุดท้าย
+$is_filtered = $search !== '' || $date_from !== '' || $date_to !== '';
 $where_clause = $where_parts ? ('WHERE ' . implode(' AND ', $where_parts)) : '';
 
 // แท็บกรอง "รออนุมัติ / อนุมัติแล้ว" — โชว์ทีละแท็บ แทนที่จะแสดงทั้ง 2 สถานะซ้อนกันยาวๆ
@@ -44,23 +59,6 @@ $light_res = $conn->query($light_sql);
 $light_rows = [];
 if ($light_res) while ($r = $light_res->fetch_assoc()) $light_rows[] = $r;
 $q_per_page = 20;
-
-// สถานะ Workflow (Pipeline/Follow-up)
-$workflow_statuses = [
-    'Draft' => ['class' => 'bg-secondary-subtle text-secondary', 'icon' => 'bi-pencil-square'],
-    'ส่งใบเสนอราคาแล้ว' => ['class' => 'bg-info-subtle text-info', 'icon' => 'bi-send'],
-    'Follow Up ครั้งที่ 1' => ['class' => 'bg-primary-subtle text-primary', 'icon' => 'bi-telephone'],
-    'Follow Up ครั้งที่ 2' => ['class' => 'bg-primary-subtle text-primary', 'icon' => 'bi-telephone'],
-    'Follow Up ครั้งที่ 3' => ['class' => 'bg-primary-subtle text-primary', 'icon' => 'bi-telephone'],
-    'ลูกค้าต่อรองราคา' => ['class' => 'bg-warning-subtle text-warning', 'icon' => 'bi-cash-coin'],
-    'รออนุมัติส่วนลด' => ['class' => 'bg-warning-subtle text-warning', 'icon' => 'bi-hourglass-split'],
-    'ส่งใบเสนอราคาใหม่ (Revision)' => ['class' => 'bg-info-subtle text-info', 'icon' => 'bi-arrow-repeat'],
-    'ลูกค้าเซ็นยืนยัน' => ['class' => 'bg-success-subtle text-success', 'icon' => 'bi-check-circle'],
-    'รับเงินมัดจำแล้ว' => ['class' => 'bg-success-subtle text-success', 'icon' => 'bi-wallet2'],
-    'เปิด Function (BEO)' => ['class' => 'bg-primary-subtle text-primary', 'icon' => 'bi-calendar-check'],
-    'Lost Sale' => ['class' => 'bg-danger-subtle text-danger', 'icon' => 'bi-x-circle'],
-    'Cancelled' => ['class' => 'bg-danger-subtle text-danger', 'icon' => 'bi-trash'],
-];
 
 // 2) จัดหน่วยกลุ่ม (โปรเจกต์ = 1 หน่วย, ใบเดี่ยว = 1 หน่วย) แล้วตัดเฉพาะหน้าปัจจุบัน
 function ql_build_units(array $rows): array
@@ -218,15 +216,23 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                     placeholder="ค้นหาเลขที่ใบเสนอราคา, ชื่อลูกค้า, ชื่องาน, ชื่อโครงการ..."
                     value="<?= htmlspecialchars($search) ?>">
             </div>
+            <div class="input-group input-group-sm" style="width:auto;">
+                <select name="d_type" class="form-select" style="width:auto;flex:0 0 auto;" aria-label="กรองจากวันที่">
+                    <?php foreach ($date_types as $k => [$label]): ?><option value="<?= $k ?>" <?= $k === $date_type ? 'selected' : '' ?>><?= $label ?></option><?php endforeach; ?>
+                </select>
+                <input type="date" name="d_from" class="form-control" style="width:140px;flex:0 1 auto;" value="<?= $date_from ?>" aria-label="ตั้งแต่วันที่">
+                <span class="input-group-text">ถึง</span>
+                <input type="date" name="d_to" class="form-control" style="width:140px;flex:0 1 auto;" value="<?= $date_to ?>" aria-label="ถึงวันที่">
+            </div>
             <button type="submit" class="btn btn-outline-dark btn-sm">ค้นหา</button>
-            <?php if ($search !== ''):
+            <?php if ($is_filtered):
                 $clear_qs = $_GET;
-                unset($clear_qs['q_search'], $clear_qs['pp'], $clear_qs['pa']);
+                unset($clear_qs['q_search'], $clear_qs['d_type'], $clear_qs['d_from'], $clear_qs['d_to'], $clear_qs['pp'], $clear_qs['pa']);
                 ?>
                 <a href="?<?= htmlspecialchars(http_build_query($clear_qs)) ?>" class="btn btn-outline-secondary btn-sm">
                     <i class="bi bi-x-lg me-1"></i>ล้างการค้นหา
                 </a>
-                <span class="text-muted small">ผลการค้นหา "<?= htmlspecialchars($search) ?>": <?= number_format($total_pending + $total_approved) ?> รายการ</span>
+                <span class="text-muted small">ผลการค้นหา<?= $search !== '' ? ' "' . htmlspecialchars($search) . '"' : '' ?>: <?= number_format($total_pending + $total_approved) ?> รายการ</span>
             <?php endif; ?>
         </form>
     </div>
@@ -292,7 +298,6 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                         <th>เซลล์ที่ดูแล</th>
                         <th class="text-end" width="10%">ยอดสุทธิ</th>
                         <th class="text-center" width="8%">สถานะ</th>
-                        <th class="text-center" width="15%">สถานะใบเสนอราคา</th>
                         <?php if ($can_use_quote): ?>
                             <th class="text-center" width="8%">เลือกใช้งาน</th><?php endif; ?>
                         <th class="text-center" width="15%">จัดการ</th>
@@ -305,7 +310,7 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                         ?>
                         <!-- Section Header -->
                         <tr>
-                            <td colspan="9" class="p-0">
+                            <td colspan="<?= $can_use_quote ? 8 : 7 ?>" class="p-0">
                                 <div class="d-flex align-items-center gap-2 px-3 py-2 <?= $sec['header_class'] ?>"
                                     style="font-weight: 700; font-size: var(--fs-md); border-bottom: 2px solid rgba(0,0,0,0.08);">
                                     <i class="bi <?= $sec['icon'] ?>"></i>
@@ -339,7 +344,7 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                         <!-- Ungrouped quotes (no project_id) -->
                         <?php if (!empty($sec_ungrouped)): ?>
                             <tr class="project-header-row has-sub" data-pid="<?= $sec['key'] ?>_ungrouped">
-                                <td class="text-center" colspan="9">
+                                <td class="text-center" colspan="<?= $can_use_quote ? 8 : 7 ?>">
                                     <div class="d-flex align-items-center gap-2">
                                         <i class="bi bi-plus-square text-muted toggle-quotes"
                                             style="cursor: pointer; font-size: var(--fs-lg);"></i>
@@ -352,7 +357,6 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                             </tr>
                             <?php foreach ($sec_ungrouped as $q):
                                 $st = $status_map[$q['status']] ?? $status_map['Draft'];
-                                $wf = $workflow_statuses[$q['workflow_status']] ?? $workflow_statuses['Draft'];
                                 ?>
                                 <tr class="quote-sub-row bg-light" data-parent-pid="<?= $sec['key'] ?>_ungrouped"
                                     style="display:none">
@@ -384,21 +388,6 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                                     <td class="text-end fw-bold text-dark"><?= number_format($q['grand_total'], 2) ?></td>
                                     <td class="text-center">
                                         <span class="badge border <?= $st['class'] ?> px-3 py-2"><?= $st['text'] ?></span>
-                                    </td>
-                                    <td class="text-center">
-                                        <?php if ($is_admin_or_gm || intval($q['created_by']) === $current_user_id): ?>
-                                            <select class="form-select form-select-sm wf-status-select <?= $wf['class'] ?>"
-                                                style="font-size: var(--fs-xs); padding: 3px 26px 3px 8px; border-radius: 20px; width: auto; display: inline-block; border: 1px solid rgba(0,0,0,0.1); cursor: pointer; background-image: url(&quot;data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' fill='currentColor' viewBox='0 0 16 16'%3E%3Cpath d='M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z'/%3E%3C/svg%3E&quot;); background-repeat: no-repeat; background-position: right 6px center;"
-                                                data-id="<?= $q['id'] ?>" onchange="updateWorkflowStatus(this)">
-                                                <?php foreach (array_keys($workflow_statuses) as $ws): ?>
-                                                    <option value="<?= $ws ?>" <?= ($q['workflow_status'] ?? 'Draft') === $ws ? 'selected' : '' ?><?= ($q['status'] === 'Approved' && $ws === 'Draft') ? ' disabled' : '' ?>><?= $ws ?>
-                                                    </option>
-                                                <?php endforeach; ?>
-                                            </select>
-                                        <?php else: ?>
-                                            <span class="badge <?= $wf['class'] ?> px-2 py-1"
-                                                style="font-size: var(--fs-xs);"><?= $q['workflow_status'] ?? 'Draft' ?></span>
-                                        <?php endif; ?>
                                     </td>
                                     <?php if ($can_use_quote): ?>
                                         <td class="text-center">
@@ -456,7 +445,7 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                             ?>
                             <!-- Project Header Row -->
                             <tr class="project-header-row has-sub" data-pid="<?= $sec['key'] ?>_p_<?= $pid ?>">
-                                <td class="text-center" colspan="9">
+                                <td class="text-center" colspan="<?= $can_use_quote ? 8 : 7 ?>">
                                     <div class="d-flex align-items-center gap-2">
                                         <i class="bi bi-plus-square text-gold toggle-quotes"
                                             style="cursor: pointer; font-size: var(--fs-lg);"></i>
@@ -482,7 +471,6 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
 
                             <?php foreach ($quotes_list as $q):
                                 $st = $status_map[$q['status']] ?? $status_map['Draft'];
-                                $wf = $workflow_statuses[$q['workflow_status']] ?? $workflow_statuses['Draft'];
                                 ?>
                                 <tr class="quote-sub-row bg-light" data-parent-pid="<?= $sec['key'] ?>_p_<?= $pid ?>"
                                     style="display:none">
@@ -511,21 +499,6 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                                     <td class="text-end fw-bold text-dark"><?= number_format($q['grand_total'], 2) ?></td>
                                     <td class="text-center">
                                         <span class="badge border <?= $st['class'] ?> px-3 py-2"><?= $st['text'] ?></span>
-                                    </td>
-                                    <td class="text-center">
-                                        <?php if ($is_admin_or_gm || intval($q['created_by']) === $current_user_id): ?>
-                                            <select class="form-select form-select-sm wf-status-select <?= $wf['class'] ?>"
-                                                style="font-size: var(--fs-xs); padding: 3px 26px 3px 8px; border-radius: 20px; width: auto; display: inline-block; border: 1px solid rgba(0,0,0,0.1); cursor: pointer; background-image: url(&quot;data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' fill='currentColor' viewBox='0 0 16 16'%3E%3Cpath d='M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z'/%3E%3C/svg%3E&quot;); background-repeat: no-repeat; background-position: right 6px center;"
-                                                data-id="<?= $q['id'] ?>" onchange="updateWorkflowStatus(this)">
-                                                <?php foreach (array_keys($workflow_statuses) as $ws): ?>
-                                                    <option value="<?= $ws ?>" <?= ($q['workflow_status'] ?? 'Draft') === $ws ? 'selected' : '' ?><?= ($q['status'] === 'Approved' && $ws === 'Draft') ? ' disabled' : '' ?>><?= $ws ?>
-                                                    </option>
-                                                <?php endforeach; ?>
-                                            </select>
-                                        <?php else: ?>
-                                            <span class="badge <?= $wf['class'] ?> px-2 py-1"
-                                                style="font-size: var(--fs-xs);"><?= $q['workflow_status'] ?? 'Draft' ?></span>
-                                        <?php endif; ?>
                                     </td>
                                     <?php if ($can_use_quote): ?>
                                         <td class="text-center">
@@ -613,7 +586,6 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                             <div id="mobile-ungrouped-<?= $sec['key'] ?>" style="display:none">
                                 <?php foreach ($sec_ungrouped as $q):
                                     $st = $status_map[$q['status']] ?? $status_map['Draft'];
-                                    $wf = $workflow_statuses[$q['workflow_status']] ?? $workflow_statuses['Draft'];
                                     ?>
                                     <div class="card mb-2 border-0 bg-light">
                                         <div class="card-body p-2 small">
@@ -624,20 +596,6 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                                                     </div>
                                                 </div>
                                                 <span class="badge border <?= $st['class'] ?> px-2 py-1"><?= $st['text'] ?></span>
-                                            </div>
-                                            <div class="mb-2">
-                                                <?php if ($is_admin_or_gm || intval($q['created_by']) === $current_user_id): ?>
-                                                    <select class="form-select form-select-sm wf-status-select <?= $wf['class'] ?>"
-                                                        style="font-size: var(--fs-xs); padding: 3px 26px 3px 8px; border-radius: 20px; width: auto; display: inline-block; border: 1px solid rgba(0,0,0,0.1); cursor: pointer; background-image: url(&quot;data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' fill='currentColor' viewBox='0 0 16 16'%3E%3Cpath d='M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z'/%3E%3C/svg%3E&quot;); background-repeat: no-repeat; background-position: right 6px center;"
-                                                        data-id="<?= $q['id'] ?>" onchange="updateWorkflowStatus(this)">
-                                                        <?php foreach (array_keys($workflow_statuses) as $ws): ?>
-                                                            <option value="<?= $ws ?>" <?= ($q['workflow_status'] ?? 'Draft') === $ws ? 'selected' : '' ?><?= ($q['status'] === 'Approved' && $ws === 'Draft') ? ' disabled' : '' ?>><?= $ws ?></option>
-                                                        <?php endforeach; ?>
-                                                    </select>
-                                                <?php else: ?>
-                                                    <span class="badge <?= $wf['class'] ?> px-2 py-1"
-                                                        style="font-size: var(--fs-xs);"><?= $q['workflow_status'] ?? 'Draft' ?></span>
-                                                <?php endif; ?>
                                             </div>
                                             <div class="fw-bold text-dark mb-1">ชื่อลูกค้า : <?= $q['cust_name'] ?></div>
                                             <?php if (!empty($q['sales_name'])): ?>
@@ -711,7 +669,6 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                             <div id="mobile-quotes-<?= $sec['key'] ?>_p_<?= $pid ?>" style="display:none">
                                 <?php foreach ($quotes_list as $q):
                                     $st = $status_map[$q['status']] ?? $status_map['Draft'];
-                                    $wf = $workflow_statuses[$q['workflow_status']] ?? $workflow_statuses['Draft'];
                                     ?>
                                     <div class="quote-mobile-item">
                                         <?php if ($q !== $quotes_list[0]): ?>
@@ -729,21 +686,6 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
                                             <span class="badge border <?= $st['class'] ?> px-2 py-1">
                                                 <?= $st['text'] ?>
                                             </span>
-                                        </div>
-                                        <div class="mb-2">
-                                            <?php if ($is_admin_or_gm || intval($q['created_by']) === $current_user_id): ?>
-                                                <select class="form-select form-select-sm wf-status-select <?= $wf['class'] ?>"
-                                                    style="font-size: var(--fs-xs); padding: 3px 26px 3px 8px; border-radius: 20px; width: auto; display: inline-block; border: 1px solid rgba(0,0,0,0.1); cursor: pointer; background-image: url(&quot;data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' fill='currentColor' viewBox='0 0 16 16'%3E%3Cpath d='M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z'/%3E%3C/svg%3E&quot;); background-repeat: no-repeat; background-position: right 6px center;"
-                                                    data-id="<?= $q['id'] ?>" onchange="updateWorkflowStatus(this)">
-                                                    <?php foreach (array_keys($workflow_statuses) as $ws): ?>
-                                                        <option value="<?= $ws ?>" <?= ($q['workflow_status'] ?? 'Draft') === $ws ? 'selected' : '' ?><?= ($q['status'] === 'Approved' && $ws === 'Draft') ? ' disabled' : '' ?>>
-                                                            <?= $ws ?></option>
-                                                    <?php endforeach; ?>
-                                                </select>
-                                            <?php else: ?>
-                                                <span class="badge <?= $wf['class'] ?> px-2 py-1"
-                                                    style="font-size: var(--fs-xs);"><?= $q['workflow_status'] ?? 'Draft' ?></span>
-                                            <?php endif; ?>
                                         </div>
 
                                         <div class="fw-bold text-dark mb-1">ชื่อลูกค้า : <?= htmlspecialchars($q['cust_name']) ?>
@@ -1079,67 +1021,6 @@ function ql_signed_buttons(array $q, string $role, int $current_user_id): string
         });
 
     });
-
-    const wfColors = {
-        'Draft': { bg: '#6c757d', text: '#fff' },
-        'ส่งใบเสนอราคาแล้ว': { bg: '#0dcaf0', text: '#055160' },
-        'Follow Up ครั้งที่ 1': { bg: '#0d6efd', text: '#fff' },
-        'Follow Up ครั้งที่ 2': { bg: '#0d6efd', text: '#fff' },
-        'Follow Up ครั้งที่ 3': { bg: '#0d6efd', text: '#fff' },
-        'ลูกค้าต่อรองราคา': { bg: '#ffc107', text: '#664d03' },
-        'รออนุมัติส่วนลด': { bg: '#ffc107', text: '#664d03' },
-        'ส่งใบเสนอราคาใหม่ (Revision)': { bg: '#0dcaf0', text: '#055160' },
-        'ลูกค้าเซ็นยืนยัน': { bg: '#198754', text: '#fff' },
-        'รับเงินมัดจำแล้ว': { bg: '#198754', text: '#fff' },
-        'เปิด Function (BEO)': { bg: '#0d6efd', text: '#fff' },
-        'Lost Sale': { bg: '#dc3545', text: '#fff' },
-        'Cancelled': { bg: '#dc3545', text: '#fff' },
-        'Freeze': { bg: '#6c757d', text: '#fff' },
-    };
-
-    function styleWfSelect(el) {
-        const val = el.value;
-        const c = wfColors[val] || wfColors['Draft'];
-        el.style.backgroundColor = c.bg;
-        el.style.color = c.text;
-        el.style.fontWeight = '600';
-    }
-
-    document.querySelectorAll('.wf-status-select').forEach(el => styleWfSelect(el));
-
-    function updateWorkflowStatus(el) {
-        const id = el.dataset.id;
-        const status = el.value;
-        styleWfSelect(el);
-
-        $.ajax({
-            url: 'api/update_quote_status.php',
-            type: 'POST',
-            data: { id: id, workflow_status: status },
-            dataType: 'json',
-            success: function (res) {
-                if (res.status === 'success') {
-                    showToast('อัปเดตสถานะเป็น: ' + status);
-                } else {
-                    Swal.fire('ผิดพลาด!', res.message, 'error');
-                }
-            },
-            error: function () {
-                Swal.fire('ผิดพลาด!', 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์', 'error');
-            }
-        });
-    }
-
-    function showToast(msg) {
-        const toast = document.createElement('div');
-        toast.className = 'position-fixed bottom-0 end-0 p-3';
-        toast.style.zIndex = '9999';
-        toast.innerHTML = `<div class="toast show align-items-center text-bg-success border-0" role="alert">
-            <div class="d-flex"><div class="toast-body"><i class="bi bi-check-circle me-2"></i>${msg}</div>
-            <button type="button" class="btn-close btn-close-white me-2 m-auto" onclick="this.closest('.toast').remove()"></button></div></div>`;
-        document.body.appendChild(toast);
-        setTimeout(() => toast.remove(), 3000);
-    }
 
     // ===== ดึงใบเสนอราคาจากระบบภายนอก (Modal) =====
     (function () {

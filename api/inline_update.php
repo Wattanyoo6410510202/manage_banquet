@@ -24,8 +24,7 @@ if (!$table || !$id || !$field) {
 
 // Whitelist allowed tables and fields
 $allowed = [
-    'functions' => ['lead_source', 'result', 'inspection_date', 'follow_up_date', 'approve_date'],
-    'quotations' => ['lead_source', 'result', 'inspection_date', 'follow_up_date', 'approved_at']
+    'functions' => ['lead_source', 'result', 'inspection_date', 'follow_up_date', 'approve_date']
 ];
 
 if (!isset($allowed[$table]) || !in_array($field, $allowed[$table])) {

@@ -1,5 +1,6 @@
 <?php
 include "../config.php";
+include_once __DIR__ . "/../includes/quote_no.php";
 
 $project_id = intval($_GET['project_id'] ?? 0);
 if (!$project_id) {
@@ -38,6 +39,7 @@ if ($quote) {
 echo json_encode([
     'status' => 'success',
     'version' => $version,
+    'next_quote_no' => quoteNoNext($conn, $project_id),
     'quote' => $quote,
     'items' => $items
 ]);

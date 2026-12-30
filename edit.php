@@ -1361,7 +1361,7 @@ function updateKitchenGrandTotal() {
     const table = document.getElementById('kitchenTable');
     let grandTotal = 0;
     table.querySelectorAll('.kitchen-row-total').forEach(function(el) {
-        grandTotal += parseFloat(el.textContent) || 0;
+        grandTotal += parseFloat(el.textContent.replace(/,/g, '')) || 0;
     });
     const footer = table.querySelector('.kitchen-grand-total');
     if (footer) footer.textContent = grandTotal.toFixed(2);
@@ -1381,7 +1381,7 @@ function updateMenuGrandTotal() {
     const table = document.getElementById('menuTable');
     let grandTotal = 0;
     table.querySelectorAll('.menu-row-total').forEach(function(el) {
-        grandTotal += parseFloat(el.textContent) || 0;
+        grandTotal += parseFloat(el.textContent.replace(/,/g, '')) || 0;
     });
     const footer = table.querySelector('.menu-grand-total');
     if (footer) footer.textContent = grandTotal.toFixed(2);

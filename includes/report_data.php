@@ -312,17 +312,15 @@ const RPT_SALE_PROB = [
     'ยืนยันงาน' => 100, 'แพ้การขาย' => 0, 'ยกเลิก' => 0,
 ];
 
-/** แปลงสถานะในระบบ (สถานะงาน + workflow ของใบเสนอราคา) เป็นสถานะตามแบบฟอร์ม */
-function rpt_sale_status($fstate, $workflow)
+/** แปลงสถานะในระบบ (สถานะงาน + ใบเซ็น + สาเหตุที่ปิดงานไม่ได้ + ผลอนุมัติของใบเสนอราคา) เป็นสถานะตามแบบฟอร์ม */
+function rpt_sale_status($fstate, array $q)
 {
+    $lost = trim($q['lost_reason'] ?? '');
     if ($fstate === 3 || $fstate === 2) return 'ยืนยันงาน'; // เปิดงาน (EO) แล้ว
-    if ($workflow === 'Lost Sale') return 'แพ้การขาย';
-    if ($fstate === 1 || $workflow === 'Cancelled') return 'ยกเลิก';
-    if (in_array($workflow, ['ลูกค้าเซ็นยืนยัน', 'รับเงินมัดจำแล้ว', 'เปิด Function (BEO)', 'Approved'], true)) return 'ยืนยันงาน';
-    if ($workflow === 'ส่งใบเสนอราคาแล้ว') return 'ส่งใบเสนอราคาแล้ว';
-    if (strpos((string) $workflow, 'Follow Up') === 0) return 'รอติดตาม';
-    if (in_array($workflow, ['ลูกค้าต่อรองราคา', 'รออนุมัติส่วนลด', 'ส่งใบเสนอราคาใหม่ (Revision)'], true)) return 'อยู่ระหว่างเจรจา/ปรับราคา';
-    if ($workflow === 'Freeze') return 'รออนุมัติจากลูกค้า';
+    if ($fstate === 1 || strpos($lost, 'ยกเลิก') === 0 || ($q['status'] ?? '') === 'Cancelled') return 'ยกเลิก';
+    if ($lost !== '') return 'แพ้การขาย';
+    if (!empty($q['signed_file'])) return 'ยืนยันงาน';
+    if (in_array($q['status'] ?? '', ['Sent', 'Approved'], true)) return 'ส่งใบเสนอราคาแล้ว';
     return 'จัดทำใบเสนอราคา';
 }
 
@@ -344,7 +342,7 @@ function rpt_sales_rows($conn, $from = null, $to = null, $company = 0, $staff = 
     $res = $conn->query("SELECT q.*, COALESCE(c.company_name,'-') AS company_name, COALESCE(u.name,'ไม่ระบุ') AS staff_name,
                                 cu.cust_name, cu.cust_contact_name, cu.cust_phone,
                                 (SELECT MAX(a.created_at) FROM audit_logs a
-                                  WHERE a.entity_type = 'quotation' AND a.entity_id = q.id AND a.action = 'status') AS last_status_at
+                                  WHERE a.entity_type = 'quotation' AND a.entity_id = q.id AND a.action IN ('status','update')) AS last_status_at
                          FROM quotations q
                          LEFT JOIN companies c ON c.id = q.company_id
                          LEFT JOIN users u ON u.id = q.created_by
@@ -393,7 +391,6 @@ function rpt_sales_rows($conn, $from = null, $to = null, $company = 0, $staff = 
                         FROM quotation_items WHERE quote_id IN ($rep_ids) GROUP BY quote_id");
     while ($it = $ir->fetch_assoc()) $items[$it['quote_id']] = $it;
 
-    $today = date('Y-m-d');
     $out = [];
     foreach ($groups as $g) {
         $q = $g['rep'];
@@ -410,21 +407,17 @@ function rpt_sales_rows($conn, $from = null, $to = null, $company = 0, $staff = 
         }
         $fstate = $fn ? $fn['rank'] : 0;
 
-        $status = rpt_sale_status($fstate, $q['workflow_status'] ?? 'Draft');
+        $status = rpt_sale_status($fstate, $q);
         $grp = rpt_sale_group($status);
         $net = (float) $q['grand_total'];
         $disc = (float) $q['discount'];
         $paid = $fn ? ($paid_f[$fn['id']] ?? 0) : 0;
         foreach ($g['ids'] as $qid) $paid += $paid_q[$qid] ?? 0;
         $dep_req = $fn ? (float) $fn['deposit'] : 0;
-        $next = $q['follow_up_date'];
         $notes = [];
         if ($fstate === 2) $notes[] = 'เปิด EO แล้ว รออนุมัติ';
-        if (!empty($q['lost_reason'])) $notes[] = 'เหตุผลที่ไม่ได้งาน: ' . trim($q['lost_reason']);
-        if (!empty($q['lead_source'])) $notes[] = 'ที่มา: ' . trim($q['lead_source']);
         if (count($g['ids']) > 1) $notes[] = 'แก้ไข ' . count($g['ids']) . ' ฉบับ';
-        if (!empty($q['inspection_date'])) $notes[] = 'ชมสถานที่ ' . rpt_th_date($q['inspection_date']);
-        $last = $g['last_status'] ?: (($q['workflow_status'] ?? 'Draft') !== 'Draft' ? $q['updated_at'] : null);
+        $last = max((string) $g['last_status'], (string) ($q['signed_uploaded_at'] ?? '')) ?: null;
 
         $out[] = [
             'id' => (int) $q['id'],
@@ -447,9 +440,7 @@ function rpt_sales_rows($conn, $from = null, $to = null, $company = 0, $staff = 
             'group' => $grp,
             'prob' => RPT_SALE_PROB[$status],
             'last_follow' => $last ? substr($last, 0, 10) : null,
-            'result' => trim($q['result'] ?? '') ?: (($q['workflow_status'] ?? 'Draft') !== 'Draft' ? $q['workflow_status'] : ''),
-            'next_follow' => $next,
-            'overdue' => $grp === 'open' && $next && $next < $today,
+            'result' => trim($q['lost_reason'] ?? ''),
             'dep_rate' => $dep_req > 0 && $net > 0 ? round($dep_req / $net * 100) : null,
             'dep_req' => $dep_req,
             'paid' => (float) $paid,

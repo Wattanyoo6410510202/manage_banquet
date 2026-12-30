@@ -133,9 +133,17 @@ if (isset($_POST['save'])) {
         $stmt_project->execute();
         $project_id = $conn->insert_id;
 
-        // อัปเดต project_id ของใบเสนอราคาให้ตรงกับ function ที่สร้าง
+        // ใบที่เปิดเป็น EO = ใบที่เลือกใช้งาน: ยกเลิกใบอื่นในโปรเจกต์เดิมก่อน (กติกาเดียวกับ api/select_quote.php)
+        // แล้วอัปเดต project_id ของใบเสนอราคาให้ตรงกับ function ที่สร้าง
         if ($quotation_id) {
-            $stmt_upd_quote = $conn->prepare("UPDATE quotations SET project_id = ? WHERE id = ?");
+            $stmt_unsel = $conn->prepare("UPDATE quotations q
+                                          JOIN quotations me ON me.id = ? AND me.project_id = q.project_id
+                                          SET q.is_selected = 0
+                                          WHERE q.id <> me.id AND q.is_selected = 1");
+            $stmt_unsel->bind_param("i", $quotation_id);
+            $stmt_unsel->execute();
+
+            $stmt_upd_quote = $conn->prepare("UPDATE quotations SET project_id = ?, is_selected = 1 WHERE id = ?");
             $stmt_upd_quote->bind_param("ii", $project_id, $quotation_id);
             $stmt_upd_quote->execute();
         }
@@ -317,6 +325,7 @@ if (isset($_POST['save'])) {
         $conn->commit();
         $_SESSION['flash_msg'] = "success";
         audit_log($conn, 'create', 'function', $last_id, "สร้าง EO $final_code: $function_name");
+        if ($quotation_id) audit_log($conn, 'select', 'quotation', $quotation_id, "เลือกใช้งานอัตโนมัติจากการสร้าง EO $final_code");
 
         // LINE แจ้ง GM/Admin ว่ามีงานใหม่รออนุมัติ
         // ครอบ try ไว้เพราะแจ้งเตือนล้มเหลวต้องไม่ทำให้การบันทึกงานพัง (commit ไปแล้ว)

@@ -281,7 +281,7 @@
             } else if (currentPage.includes('checklist')) {
                 steps.push(
                     {
-                        element: '.card:has(table)',
+                        element: '.card',
                         popover: {
                             title: 'จัดการรายการตรวจสอบ',
                             description: 'เพิ่มหรือแก้ไขรายการ Checklist เพื่อใช้ในการตรวจสอบความเรียบร้อยของงาน',

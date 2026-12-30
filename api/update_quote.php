@@ -16,11 +16,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $event_name = $_POST['event_name'] ?? '';
     $remarks = $_POST['remarks'] ?? '';
     $lost_reason = $_POST['lost_reason'] ?? '';
-    $lead_source = $_POST['lead_source'] ?? '';
-    $result = $_POST['result'] ?? '';
-    $inspection_date = !empty($_POST['inspection_date']) ? $_POST['inspection_date'] : null;
-    $follow_up_date = !empty($_POST['follow_up_date']) ? $_POST['follow_up_date'] : null;
-    $approved_at = !empty($_POST['approved_at']) ? $_POST['approved_at'] : null;
 
     // ข้อมูลตัวเลข (คูณค่าให้เป็น Float เพื่อความแม่นยำ)
     $subtotal = floatval($_POST['subtotal']);
@@ -51,18 +46,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         vat_type = ?, 
                         remarks = ?,
                         lost_reason = ?,
-                        lead_source = ?,
-                        result = ?,
-                        inspection_date = ?,
-                        follow_up_date = ?,
-                        approved_at = ?,
                         updated_at = NOW() 
                       WHERE id = ?";
 
         $stmt = $conn->prepare($sql_update);
 
         $stmt->bind_param(
-            "iiisssddsddssssssssi",
+            "iiisssddsddsssi",
             $customer_id,
             $company_id,
             $project_id,
@@ -77,11 +67,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $vat_type,
             $remarks,
             $lost_reason,
-            $lead_source,
-            $result,
-            $inspection_date,
-            $follow_up_date,
-            $approved_at,
             $quote_id
         );
 

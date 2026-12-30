@@ -1,6 +1,7 @@
 <?php
 include "config.php";
 include "header.php";
+include_once "includes/thai_date.php";
 
 $user_role = strtolower($_SESSION['role'] ?? '');
 
@@ -61,7 +62,7 @@ if ($q && mysqli_num_rows($q) > 0) {
     while ($row = mysqli_fetch_assoc($q)) {
         // จัดการเรื่องวันที่
         $display_date = !empty($row['event_date']) ? $row['event_date'] : $row['created_at'];
-        $row['formatted_date'] = date('d M Y', strtotime($display_date));
+        $row['formatted_date'] = thaiDate($display_date);
 
         // จัดการสถานะ (Status Mapping)
         $status_map = [

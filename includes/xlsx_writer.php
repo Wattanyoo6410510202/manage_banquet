@@ -16,7 +16,7 @@ class XlsxWriter
     const STYLES = [
         'default' => 0, 'title' => 1, 'header' => 2, 'text' => 3, 'num' => 4, 'date' => 5, 'int' => 6,
         'calc' => 7, 'total_label' => 8, 'total_num' => 9, 'date_late' => 10, 'won' => 11, 'lost' => 12,
-        'calc_text' => 13, 'label' => 14, 'sub' => 15, 'pct' => 16,
+        'calc_text' => 13, 'label' => 14, 'sub' => 15, 'pct' => 16, 'pct2' => 17,
     ];
 
     private $sheets = [];
@@ -45,6 +45,7 @@ class XlsxWriter
         $o = $sh['opt'];
         $x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
+        if (!empty($o['fit'])) $x .= '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>';   // พิมพ์ให้พอดีความกว้างหน้า
         $x .= '<sheetViews><sheetView workbookViewId="0"' . (!empty($o['grid']) ? '' : ' showGridLines="0"') . '>';
         if (!empty($o['freeze']) && preg_match('/^([A-Z]+)(\d+)$/', $o['freeze'], $m)) {
             $cx = 0;
@@ -128,6 +129,7 @@ class XlsxWriter
             [0, 1, 0, 1, '', 'top', 1],         // label
             [0, 5, 0, 0, 'left', 'center', 0],  // sub
             [166, 0, 0, 1, 'center', 'top', 0], // pct
+            [10, 0, 0, 1, '', 'top', 0],        // pct2 (ค่าเป็นสัดส่วน 0.125 = 12.50%)
         ];
         $x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'

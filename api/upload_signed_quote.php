@@ -1,5 +1,5 @@
 <?php
-// อัปโหลดใบเสนอราคาที่ลูกค้าเซ็นแล้ว (เฉพาะใบที่อนุมัติแล้ว) → เปลี่ยน workflow_status เป็น "ลูกค้าเซ็นยืนยัน"
+// อัปโหลดใบเสนอราคาที่ลูกค้าเซ็นแล้ว (เฉพาะใบที่อนุมัติแล้ว)
 session_start();
 include "../config.php";
 include_once "../includes/audit.php";
@@ -49,11 +49,10 @@ if (!is_file($dir . '.htaccess')) @file_put_contents($dir . '.htaccess', "Requir
 $fileName = 'signed_' . $id . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(6)) . '.' . $allowed[$mime];
 if (!move_uploaded_file($file['tmp_name'], $dir . $fileName)) fail('บันทึกไฟล์ไม่สำเร็จ', 500);
 
-$workflow_status = 'ลูกค้าเซ็นยืนยัน';
 $upd = $conn->prepare("UPDATE quotations
-                       SET signed_file = ?, signed_uploaded_at = NOW(), signed_uploaded_by = ?, workflow_status = ?
+                       SET signed_file = ?, signed_uploaded_at = NOW(), signed_uploaded_by = ?
                        WHERE id = ?");
-$upd->bind_param("sisi", $fileName, $current_user_id, $workflow_status, $id);
+$upd->bind_param("sii", $fileName, $current_user_id, $id);
 if (!$upd->execute()) {
     @unlink($dir . $fileName);
     fail('อัปเดตไม่สำเร็จ: ' . $conn->error, 500);
@@ -64,6 +63,6 @@ if (!empty($quote['signed_file']) && $quote['signed_file'] !== $fileName) {
     @unlink($dir . basename($quote['signed_file']));
 }
 
-audit_log($conn, 'upload', 'quotation', $id, 'อัปโหลดใบเสนอราคาที่ลูกค้าเซ็นแล้ว (' . $quote['quote_no'] . ') → สถานะ: ' . $workflow_status);
+audit_log($conn, 'upload', 'quotation', $id, 'อัปโหลดใบเสนอราคาที่ลูกค้าเซ็นแล้ว (' . $quote['quote_no'] . ')');
 
-echo json_encode(['status' => 'success', 'workflow_status' => $workflow_status], JSON_UNESCAPED_UNICODE);
+echo json_encode(['status' => 'success'], JSON_UNESCAPED_UNICODE);

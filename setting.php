@@ -3,6 +3,9 @@ include "config.php";
 require_once 'includes/gatekeeper.php'; 
 protect('admin_only'); // สั่งเลยว่าหน้านี้ "Admin เท่านั้น"
 
+include_once 'includes/checklist_manager.php';
+$checklist_msg = checklistHandlePost($conn, array_keys(CHECKLIST_DEPTS));
+
 // --- ส่วนดึงข้อมูลแก้ไข (บริษัท) ---
 $edit_data = null;
 if (isset($_GET['edit_id'])) {
@@ -145,6 +148,12 @@ while ($row = $au_res->fetch_assoc()) { $audit_users[] = $row; }
                     <button class="nav-link <?php echo $active_tab == 'user' ? 'active' : ''; ?>" data-bs-toggle="tab"
                         data-bs-target="#user-pane">
                         <i class="bi bi-people me-2"></i>จัดการผู้ใช้งาน
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link <?php echo $active_tab == 'checklist' ? 'active' : ''; ?>" data-bs-toggle="tab"
+                        data-bs-target="#checklist-pane">
+                        <i class="bi bi-ui-checks me-2"></i>รายการตรวจสอบ
                     </button>
                 </li>
                 <li class="nav-item">
@@ -477,6 +486,10 @@ while ($row = $au_res->fetch_assoc()) { $audit_users[] = $row; }
                             </table>
                         </div>
                     </div>
+                </div>
+
+                <div class="tab-pane fade <?php echo $active_tab == 'checklist' ? 'show active' : ''; ?>" id="checklist-pane">
+                    <?php checklistRender($conn, array_keys(CHECKLIST_DEPTS), 'setting.php?active_tab=checklist', $checklist_msg); ?>
                 </div>
 
                 <div class="tab-pane fade <?php echo $active_tab == 'import' ? 'show active' : ''; ?>" id="import-pane">

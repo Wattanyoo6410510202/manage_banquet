@@ -315,7 +315,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
             <th style="width:10%">วันที่จัดงาน</th>
             <th style="width:12%">ยอดรวม</th>
             <th style="width:12%">สถานะเอกสาร</th>
-            <th style="width:12%">Workflow</th>
+            <th style="width:12%">สาเหตุที่ปิดงานไม่ได้</th>
         </tr>
     </thead>
     <tbody>
@@ -334,7 +334,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
                         <?= $h($status_label[$q['status']] ?? $q['status']) ?>
                     </span>
                 </td>
-                <td style="font-size:10.5px;"><?= $h($q['workflow_status'] ?: '-') ?></td>
+                <td style="font-size:10.5px;"><?= $h($q['lost_reason'] ?: '-') ?></td>
             </tr>
             <?php endforeach; ?>
         <?php endif; ?>

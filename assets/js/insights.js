@@ -59,8 +59,7 @@
                 ['ใบเสนอราคา', r => '<a href="quotation_view.php?id=' + r.id + '">' + esc(r.quote_no) + '</a><span class="sm">' + thDate(r.created) + ' · ' + esc(r.staff) + '</span>', 'nw'],
                 ['ลูกค้า / งาน', r => esc(r.customer) + '<span class="sm">' + esc(r.name) + '</span>'],
                 ['วันจัดงาน', r => thDate(r.date), 'nw'],
-                ['สถานะ', r => '<span class="pill ' + (r.group === 'won' ? 'ok' : r.group === 'lost' ? 'crit' : 'warn') + '">' + esc(r.status) + '</span>'
-                    + '<span class="sm"' + (r.overdue ? ' style="color:var(--danger);font-weight:700"' : '') + '>ติดตาม ' + (r.next_follow ? thDate(r.next_follow) : '-') + '</span>'],
+                ['สถานะ', r => '<span class="pill ' + (r.group === 'won' ? 'ok' : r.group === 'lost' ? 'crit' : 'warn') + '">' + esc(r.status) + '</span><span class="sm">' + esc(r.result || '') + '</span>'],
                 ['ยอดสุทธิ', r => '<b>' + baht(r.total) + '</b><span class="sm">รับแล้ว ' + baht(r.paid) + '</span>', 'r']
             ],
             sum: rows => rows.length + ' ดีล · ยอดสุทธิ ' + baht(rows.reduce((s, r) => s + r.total, 0))

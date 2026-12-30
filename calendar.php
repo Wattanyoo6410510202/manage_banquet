@@ -646,19 +646,19 @@ document.addEventListener('DOMContentLoaded', function () {
                                 <span class="fw-bold small">${props.created_by_name || '-'}</span>
                             </div>
                         </div>
-                        <div class="col-6">
+                        ${!isQt ? `<div class="col-6">
                             <div class="p-2 rounded bg-light">
                                 <small class="text-muted d-block"><i class="bi bi-tag me-1"></i>ที่มา Lead</small>
                                 <span class="fw-bold small">${props.lead_source || '-'}</span>
                             </div>
-                        </div>
+                        </div>` : ''}
                         <div class="col-6">
                             <div class="p-2 rounded bg-light">
                                 <small class="text-muted d-block"><i class="bi bi-calendar-plus me-1"></i>วันที่เสนอราคา</small>
                                 <span class="fw-bold small">${fmtDateTime(props.created_at)}</span>
                             </div>
                         </div>
-                        <div class="col-6">
+                        ${!isQt ? `<div class="col-6">
                             <div class="p-2 rounded bg-light">
                                 <small class="text-muted d-block"><i class="bi bi-check2-square me-1"></i>วันที่ Confirmed</small>
                                 <span class="fw-bold small">${fmtDate(props.confirmed_date)}</span>
@@ -681,7 +681,7 @@ document.addEventListener('DOMContentLoaded', function () {
                                 <small class="text-muted d-block"><i class="bi bi-graph-up me-1"></i>ผลการดำเนินงาน</small>
                                 <span class="fw-bold small">${props.result || '-'}</span>
                             </div>
-                        </div>
+                        </div>` : ''}
                     </div>
                 </div>
 
@@ -768,7 +768,7 @@ function updateDayTimetable(date, viewStart, viewEnd) {
     const typeFilter = document.getElementById('timetableType')?.value || 'eo';
     const salesFilter = document.getElementById('timetableSalesperson')?.value || 'all';
     const isQtView = typeFilter === 'qt';
-    const tblColspan = isQtView ? 18 : 14;
+    const tblColspan = isQtView ? 15 : 14;
     setTimetableHeader(typeFilter);
     timetableBody.innerHTML = '';
 
@@ -999,9 +999,6 @@ function setTimetableHeader(type) {
             <th width="8%">ห้องจัดเลี้ยง</th>
             <th width="6%">จำนวนแขก</th>
             <th width="8%">มูลค่าเสนอ (บาท)</th>
-            <th width="9%">สถานะใบเสนอราคา</th>
-            <th width="7%">วันที่ Follow Up</th>
-            <th width="7%">ผลการติดตาม</th>
             <th width="5%">เซ็นรับ</th>
             <th width="7%">วันที่รับใบเซ็น</th>
             <th width="6%">มัดจำ</th>
@@ -1033,7 +1030,6 @@ function renderQtRow(ev) {
     const timetableBody = document.querySelector('#dayTimetable tbody');
     const props = ev.extendedProps;
     const eid = ev.id;
-    const wf = props.workflow_status || '';
     const hasSigned = Number(props.customer_signed) ? '<span class="text-success fw-bold">✓ เซ็นแล้ว</span>' : '-';
     const deposit = parseFloat((props.func_deposit || '0').replace(/,/g, '')) || 0;
     const total = parseFloat((props.total || '0').replace(/,/g, '')) || 0;
@@ -1059,9 +1055,6 @@ function renderQtRow(ev) {
             <td class="small">${props.func_room_name || '-'}</td>
             <td class="small">${props.func_pax || '0'}</td>
             <td class="fw-bold small">฿${props.total}</td>
-            <td class="small">${wf || 'Draft'}</td>
-            <td class="small">${fmtDate(props.follow_up_date)}</td>
-            <td class="small">${props.result || '-'}</td>
             <td class="small text-center">${hasSigned}</td>
             <td class="small">${fmtDate(props.signed_at)}</td>
             <td class="small">฿${props.func_deposit}</td>

@@ -71,7 +71,7 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
             <button onclick="window.location.href='signature_page.php?id=<?php echo $id; ?>'"
                 class="btn btn-link btn-sm text-dark text-decoration-none border-0 p-2 d-flex flex-column align-items-center custom-btn-pill"
                 title="จัดการลายเซ็น">
-                <i class="bi bi-pen-fill text-info fs-5"></i>
+                <i class="bi bi-pen-fill text-secondary fs-5"></i>
                 <span style="font-size: 10px;" class="fw-bold">ลายเซ็น</span>
             </button>
 
@@ -80,7 +80,7 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
             <button onclick="downloadPDF(this)"
                 class="btn btn-link btn-sm text-dark text-decoration-none border-0 p-2 d-flex flex-column align-items-center custom-btn-pill"
                 title="ดาวน์โหลด PDF">
-                <i class="bi bi-file-pdf-fill text-danger fs-5"></i>
+                <i class="bi bi-file-pdf-fill text-secondary fs-5"></i>
                 <span style="font-size: 10px;" class="fw-bold">PDF</span>
             </button>
 
@@ -89,17 +89,8 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
             <button onclick="exportToWord()"
                 class="btn btn-link btn-sm text-dark text-decoration-none border-0 p-2 d-flex flex-column align-items-center custom-btn-pill"
                 title="ส่งออก Word">
-                <i class="bi bi-file-earmark-word-fill text-primary fs-5"></i>
+                <i class="bi bi-file-earmark-word-fill text-secondary fs-5"></i>
                 <span style="font-size: 10px;" class="fw-bold">Word</span>
-            </button>
-
-            <div class="hr-custom w-75 border-top opacity-25"></div>
-
-            <button onclick="exportToDoc()"
-                class="btn btn-link btn-sm text-dark text-decoration-none border-0 p-2 d-flex flex-column align-items-center custom-btn-pill"
-                title="ส่งออกเอกสาร">
-                <i class="bi bi-file-earmark-richtext-fill text-warning fs-5"></i>
-                <span style="font-size: 10px;" class="fw-bold">DOC</span>
             </button>
 
             <div class="hr-custom w-75 border-top opacity-25"></div>
@@ -107,7 +98,7 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
             <button onclick="sendPDFToCustomer(this)"
                 class="btn btn-link btn-sm text-dark text-decoration-none border-0 p-2 d-flex flex-column align-items-center custom-btn-pill"
                 title="ส่ง PDF ให้ลูกค้า">
-                <i class="bi bi-send-fill text-success fs-5"></i>
+                <i class="bi bi-send-fill text-secondary fs-5"></i>
                 <span style="font-size: 10px;" class="fw-bold">ส่ง PDF</span>
             </button>
 
@@ -175,17 +166,17 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
                     <div class="col-7">
                         <div class="mb-4">
                             <div id="headerInvoice" class="<?= $has_deposit ? 'd-none' : '' ?>">
-                                <h2 class="fw-bold text-primary mb-0" style="letter-spacing: 2px; font-size: 22px;">QUOTATION / INVOICE</h2>
-                                <p class="text-muted small text-uppercase" style="font-size: 11px;">ใบเสนอราคา / ใบแจ้งหนี้</p>
+                                <h2 class="fw-bold mb-0" style="font-size: 22px;">QUOTATION / INVOICE</h2>
+                                <p class="small" style="font-size: 11px;">ใบเสนอราคา / ใบแจ้งหนี้</p>
                             </div>
                             <div id="headerQuotation" class="<?= $has_deposit ? '' : 'd-none' ?>">
-                                <h2 class="fw-bold text-primary mb-0" style="letter-spacing: 2px; font-size: 22px;">QUOTATION</h2>
-                                <p class="text-muted small text-uppercase" style="font-size: 11px;">ใบเสนอราคา</p>
+                                <h2 class="fw-bold mb-0" style="font-size: 22px;">QUOTATION</h2>
+                                <p class="small" style="font-size: 11px;">ใบเสนอราคา</p>
                             </div>
                         </div>
 
                         <div class="customer-info-section">
-                            <div class="section-title mb-2">ข้อมูลลูกค้า / Customer Info</div>
+                            <div class="section-title mb-2">ข้อมูลลูกค้า / Customer</div>
                             <div class="ps-3">
                                 <div class="text-muted mb-2" style="font-size: 12px; line-height: 1.5;">
                                     <?= nl2br(htmlspecialchars($quote['cust_address'])) ?>
@@ -221,7 +212,7 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
                             <?php if (!empty($quote['logo_path'])): ?>
                                 <div class="flex-shrink-0 doc-logo">
                                     <img src="<?= htmlspecialchars($quote['logo_path']) ?>" alt="Logo"
-                                        style="max-height: 60px; width: auto; object-fit: contain; filter: grayscale(10%);">
+                                        style="max-height: 60px; width: auto; object-fit: contain;">
                                 </div>
                             <?php endif; ?>
                         </div>
@@ -241,7 +232,7 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
                                     <tr>
                                         <th class="bg-light text-muted fw-normal">ชื่องาน / Event</th>
                                         <td class="text-end" style="max-width: 200px;">
-                                            <textarea class="form-control border-0 bg-transparent fw-bold p-0 event-name-ta" rows="1" readonly style="resize: none; width: 100%; overflow: hidden; text-align: right; font-size: 12px;"><?= htmlspecialchars($quote['event_name']) ?></textarea>
+                                            <div class="fw-bold" style="white-space: pre-line;"><?= htmlspecialchars($quote['event_name']) ?></div>
                                         </td>
                                     </tr>
                                 </tbody>
@@ -271,7 +262,7 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
                             <tr>
                                 <td class="text-center"><?= $i++ ?></td>
                                 <td>
-                                    <textarea class="form-control border-0 bg-transparent p-0 item-desc" rows="1" readonly style="resize: none; min-width: 100%; overflow: hidden; font-size: 11px;"><?= htmlspecialchars($item['item_name']) ?></textarea>
+                                    <div style="white-space: pre-line;"><?= htmlspecialchars($item['item_name']) ?></div>
                                 </td>
                                 <td class="text-center"><?= number_format($item['quantity']) ?></td>
                                 <td class="text-end"><?= number_format($item['unit_price'], 2) ?></td>
@@ -314,8 +305,8 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
                         </tr>
                         <?php if (floatval($quote['discount'] ?? 0) > 0): ?>
                         <tr>
-                            <td class="text-end text-danger">ส่วนลดท้ายบิล / Special Discount:<?php if (!empty($quote['discount_note'])): ?><div class="text-muted fst-italic" style="font-size: 11px;">(<?= nl2br(htmlspecialchars($quote['discount_note'])) ?>)</div><?php endif; ?></td>
-                            <td class="text-end border-bottom text-danger">- <span class="amt-exvat"><?= number_format($disp_discount, 2) ?></span><span class="amt-raw"><?= number_format($raw_discount, 2) ?></span></td>
+                            <td class="text-end">ส่วนลดท้ายบิล / Special Discount:<?php if (!empty($quote['discount_note'])): ?><div class="" style="font-size: 11px;">(<?= nl2br(htmlspecialchars($quote['discount_note'])) ?>)</div><?php endif; ?></td>
+                            <td class="text-end border-bottom">- <span class="amt-exvat"><?= number_format($disp_discount, 2) ?></span><span class="amt-raw"><?= number_format($raw_discount, 2) ?></span></td>
                         </tr>
                         <tr>
                             <td class="text-end">รวมหลังหักส่วนลด / After Discount:</td>
@@ -328,7 +319,7 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
                         </tr>
                         <tr>
                             <td class="text-end">
-                                ภาษีมูลค่าเพิ่ม / VAT (7%) 
+                                ภาษีมูลค่าเพิ่ม / VAT (7%)
                                 <?php 
                                 if (isset($quote['vat_type'])) {
                                     if ($quote['vat_type'] === 'include') {
@@ -337,14 +328,13 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
                                         echo '(แยกนอก)';
                                     }
                                 }
-                                ?>
-                                (คำนวณจากยอดหลังหักส่วนลด):
+                                ?>:
                             </td>
                             <td class="text-end border-bottom"><?= number_format($quote['vat'], 2) ?></td>
                         </tr>
                         <tr>
-                            <td class="text-end fw-bold text-primary" style="font-size: 13px;">ยอดรวมสุทธิ / Grand Total:</td>
-                            <td class="text-end fw-bold text-primary border-bottom"
+                            <td class="text-end fw-bold" style="font-size: 13px;">ยอดรวมสุทธิ / Grand Total:</td>
+                            <td class="text-end fw-bold border-bottom"
                                 style="border-bottom: 2px double !important; font-size: 15px;">
                                 <?= number_format($quote['grand_total'], 2) ?>
                             </td>
@@ -358,25 +348,25 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
         <div class="conditions-section" style="font-size: 10.5px; line-height: 1.6;">
             <div class="d-flex align-items-center mb-2">
                 <span class="section-title mb-0">เงื่อนไขการยืนยันการจัดงานและการชำระเงิน</span>
-                <small class="text-muted ms-2 no-print" style="font-size: 9px;"><i class="bi bi-pencil"></i> คลิกเพื่อแก้ไข</small>
+                <small class="text-muted ms-2 no-print" data-html2canvas-ignore style="font-size: 9px;"><i class="bi bi-pencil"></i> คลิกเพื่อแก้ไข</small>
             </div>
             <ol style="padding-left: 18px; margin-bottom: 6px;" contenteditable="true" class="editable-block">
                 <li>ผู้ว่าจ้างตกลงยืนยันการจัดงานเป็นลายลักษณ์อักษร หรือผ่านเอกสารที่สามารถตรวจสอบได้ ไม่น้อยกว่า 15 (สิบห้า) วัน ก่อนวันจัดงาน</li>
-                <li>ผู้ว่าจ้างตกลงชำระค่าบริการทั้งหมด ภายใน 15 (สิบห้า) วัน นับแต่วันที่โรงแรมออกใบแจ้งหนี้ (Tax Invoice) เว้นแต่คู่สัญญาจะตกลงเป็นหนังสือไว้เป็นอย่างอื่น</li>
+                <li>ผู้ว่าจ้างตกลงชำระค่าบริการทั้งหมด ภายใน 15 (สิบห้า) วัน นับแต่วันที่โรงแรมออกใบแจ้งหนี้ (Invoice) เว้นแต่คู่สัญญาจะตกลงเป็นหนังสือไว้เป็นอย่างอื่น</li>
                 <li>การลงนามในใบเสนอราคา หรือการตอบรับใบเสนอราคาทางอิเล็กทรอนิกส์ ถือเป็นการยอมรับรายละเอียด ราคา ขอบเขตการให้บริการ และเงื่อนไขทั้งหมดที่ระบุไว้ในใบเสนอราคา โดยมีผลผูกพันตามกฎหมาย</li>
                 <li>หากผู้ว่าจ้างผิดนัดชำระเงิน โรงแรมมีสิทธิเรียกดอกเบี้ยผิดนัดในอัตราที่กฎหมายกำหนด นับแต่วันถัดจากวันครบกำหนดชำระ จนกว่าจะชำระเงินครบถ้วน</li>
                 <li>โรงแรมสงวนสิทธิ์ในการระงับการให้บริการ หรือปฏิเสธการรับจองในอนาคต หากผู้ว่าจ้างผิดนัดชำระหนี้โดยไม่มีเหตุอันสมควร</li>
             </ol>
 
-            <div style="border: 1px solid #333; padding: 8px 12px; margin-bottom: 10px; background: #f9f9f9;">
-                <strong>กรุณาโอนชำระเงินในนาม :</strong> บจก.ดับเบิ้ล เอส กรุ๊ป<br>
+            <div style="border: 1px solid #333; padding: 8px 12px; margin-bottom: 10px;">
+                <strong>ชื่อบัญชี :</strong> บจก.ดับเบิ้ล เอส กรุ๊ป<br>
                 <strong>ธนาคาร :</strong> กสิกรไทย &nbsp;&nbsp; <strong>เลขที่บัญชี :</strong> 019-3-40644-0<br>
-                <span style="font-size: 10px;">(ภายหลังโอนชำระ กรุณาส่งเอกสารสลิปการโอน มาถึงฝ่ายขาย หลังโอนเสร็จสิ้น)</span>
+                <span style="font-size: 10px;">เมื่อชำระเงินแล้ว โปรดส่งหลักฐานการโอนเงินให้ฝ่ายขายของโรงแรม</span>
             </div>
 
             <div class="d-flex align-items-center mb-2">
                 <span class="section-title mb-0">เงื่อนไขการเปลี่ยนแปลงรายละเอียดการจัดงาน</span>
-                <small class="text-muted ms-2 no-print" style="font-size: 9px;"><i class="bi bi-pencil"></i> คลิกเพื่อแก้ไข</small>
+                <small class="text-muted ms-2 no-print" data-html2canvas-ignore style="font-size: 9px;"><i class="bi bi-pencil"></i> คลิกเพื่อแก้ไข</small>
             </div>
             <ol style="padding-left: 18px; margin-bottom: 6px;" contenteditable="true" class="editable-block">
                 <li>กรณีผู้ว่าจ้างประสงค์จะเปลี่ยนแปลงจำนวนผู้เข้าร่วมประชุม รายการอาหาร เครื่องดื่ม หรือรายละเอียดอื่นใด ผู้ว่าจ้างต้องแจ้งให้โรงแรมทราบเป็นลายลักษณ์อักษร ไม่น้อยกว่า 3 (สาม) วัน ก่อนวันจัดงาน</li>
@@ -386,7 +376,7 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
 
             <div class="d-flex align-items-center mb-2">
                 <span class="section-title mb-0">เงื่อนไขการเพิ่มจำนวนผู้เข้าร่วม</span>
-                <small class="text-muted ms-2 no-print" style="font-size: 9px;"><i class="bi bi-pencil"></i> คลิกเพื่อแก้ไข</small>
+                <small class="text-muted ms-2 no-print" data-html2canvas-ignore style="font-size: 9px;"><i class="bi bi-pencil"></i> คลิกเพื่อแก้ไข</small>
             </div>
             <ol style="padding-left: 18px; margin-bottom: 6px;" contenteditable="true" class="editable-block">
                 <li>กรณีผู้ว่าจ้างมีความประสงค์เพิ่มจำนวนผู้เข้าร่วมประชุม หรือเพิ่มจำนวนอาหารและเครื่องดื่มภายหลังการยืนยันยอด โรงแรมจะดำเนินการตามศักยภาพในการให้บริการและความพร้อมของวัตถุดิบ</li>
@@ -396,17 +386,17 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
 
             <div class="d-flex align-items-center mb-2">
                 <span class="section-title mb-0">ความรับผิดชอบต่อความเสียหาย</span>
-                <small class="text-muted ms-2 no-print" style="font-size: 9px;"><i class="bi bi-pencil"></i> คลิกเพื่อแก้ไข</small>
+                <small class="text-muted ms-2 no-print" data-html2canvas-ignore style="font-size: 9px;"><i class="bi bi-pencil"></i> คลิกเพื่อแก้ไข</small>
             </div>
             <ol style="padding-left: 18px; margin-bottom: 6px;" contenteditable="true" class="editable-block">
                 <li>ผู้ว่าจ้างตกลงรับผิดชอบต่อความเสียหาย ความสูญหาย หรือการชำรุดของอาคาร ห้องประชุม อุปกรณ์ เครื่องใช้ เครื่องตกแต่ง ทรัพย์สิน หรือสิ่งอำนวยความสะดวกของโรงแรม อันเกิดจากการกระทำของผู้ว่าจ้าง ผู้เข้าร่วมประชุม วิทยากร ผู้รับจ้างช่วง คณะทำงาน หรือบุคคลที่ผู้ว่าจ้างเชิญเข้าร่วมงาน</li>
                 <li>ผู้ว่าจ้างตกลงชำระค่าเสียหายตามมูลค่าความเสียหายที่เกิดขึ้นจริง รวมถึงค่าใช้จ่ายในการซ่อมแซม เปลี่ยนทดแทน หรือฟื้นฟูทรัพย์สินดังกล่าว ตามที่โรงแรมประเมินโดยสุจริตและสมเหตุสมผล</li>
-                <li>โรงแรมมีสิทธิเรียกเก็บค่าเสียหายดังกล่าวเพิ่มเติมจากค่าบริการตามใบเสนอราคาโรงแรมมีสิทธิเรียกเก็บค่าเสียหายดังกล่าวเพิ่มเติมจากค่าบริการตามใบเสนอราคา</li>
+                <li>โรงแรมมีสิทธิเรียกเก็บค่าเสียหายดังกล่าวเพิ่มเติมจากค่าบริการตามใบเสนอราคา</li>
             </ol>
 
             <div class="d-flex align-items-center mb-2">
                 <span class="section-title mb-0">ข้อกำหนดทั่วไป</span>
-                <small class="text-muted ms-2 no-print" style="font-size: 9px;"><i class="bi bi-pencil"></i> คลิกเพื่อแก้ไข</small>
+                <small class="text-muted ms-2 no-print" data-html2canvas-ignore style="font-size: 9px;"><i class="bi bi-pencil"></i> คลิกเพื่อแก้ไข</small>
             </div>
             <ol style="padding-left: 18px; margin-bottom: 6px;" contenteditable="true" class="editable-block">
                 <li>ราคาในใบเสนอราคานี้มีอายุ 30 วัน นับจากวันที่ออกเอกสาร เว้นแต่จะระบุไว้เป็นอย่างอื่น</li>
@@ -415,10 +405,10 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
             </ol>
 
             <ol style="padding-left: 18px; margin-bottom: 6px;" start="4">
-                <li>เงื่อนไขการยกเลิกงาน (Cancellation Policy) เช่น ยกเลิกภายใน 7 วัน คิดค่าบริการ 50% และภายใน 3 วัน คิด 100%</li>
-                <li>การรับมอบบริการ (Acceptance of Service) เมื่องานเสร็จสิ้นและผู้จัดงานใช้บริการ ถือว่าผู้ว่าจ้างรับมอบงาน เว้นแต่จะแจ้งข้อบกพร่องเป็นลายลักษณ์อักษรภายใน 24 ชั่วโมง</li>
-                <li>การระงับการให้บริการ หากผู้ว่าจ้างไม่ปฏิบัติตามเงื่อนไขสำคัญ โรงแรมมีสิทธิระงับการให้บริการโดยไม่ต้องรับผิดในความเสียหายที่เกิดขึ้น</li>
-                <li>ข้อกำหนดเรื่องกฎหมายและเขตอำนาจศาล ระบุให้ข้อพิพาทอยู่ภายใต้กฎหมายไทย และให้ศาลที่โรงแรมตั้งอยู่เป็นศาลที่มีเขตอำนาจ เพื่อความชัดเจนในการดำเนินคดีหากเกิดข้อพิพาทในอนาคต</li>
+                <li>กรณีผู้ว่าจ้างยกเลิกการจัดงานภายใน 7 (เจ็ด) วันก่อนวันจัดงาน โรงแรมคิดค่าบริการร้อยละ 50 และกรณียกเลิกภายใน 3 (สาม) วันก่อนวันจัดงาน โรงแรมคิดค่าบริการร้อยละ 100</li>
+                <li>เมื่องานเสร็จสิ้นและผู้ว่าจ้างได้ใช้บริการแล้ว ให้ถือว่าผู้ว่าจ้างได้รับมอบบริการ เว้นแต่จะแจ้งข้อบกพร่องเป็นลายลักษณ์อักษรภายใน 24 (ยี่สิบสี่) ชั่วโมง</li>
+                <li>หากผู้ว่าจ้างไม่ปฏิบัติตามเงื่อนไขสำคัญ โรงแรมมีสิทธิระงับการให้บริการโดยไม่ต้องรับผิดในความเสียหายที่เกิดขึ้น</li>
+                <li>ข้อพิพาทที่เกิดจากใบเสนอราคานี้อยู่ภายใต้กฎหมายไทย และให้ศาลที่โรงแรมตั้งอยู่เป็นศาลที่มีเขตอำนาจ</li>
             </ol>
 
             <div class="signature-wrapper text-center mt-5">
@@ -497,7 +487,6 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
         background: white;
         color: black;
         box-sizing: border-box;
-        box-shadow: 0 0 15px rgba(0, 0, 0, 0.1);
         font-size: var(--print-fs);
         line-height: var(--print-lh);
         display: flex;
@@ -505,13 +494,24 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
     }
 
     .section-title {
-        border-left: 4px solid #D4AF37;
-        padding-left: 8px;
         font-weight: 700;
-        background: #f8f9fa;
         margin: 6px 0 4px 0 !important;
-        text-transform: uppercase;
         font-size: 13px;
+    }
+
+    /* เอกสารทางการ: ตัวอักษรดำทั้งหมด หัวตารางพื้นขาว */
+    #printableArea .text-muted {
+        color: #000 !important;
+    }
+
+    #printableArea .bg-light,
+    #printableArea .table > :not(caption) > * > * {
+        background: transparent !important;
+    }
+
+    #printableArea .table-bordered,
+    #printableArea .table-bordered > :not(caption) > * > * {
+        border-color: #333 !important;
     }
 
     .table-tight th,
@@ -626,11 +626,6 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
             margin-bottom: 5px !important;
         }
 
-        .section-title {
-            background-color: #f8f9fa !important;
-            print-color-adjust: exact;
-        }
-
         .fw-bold {
             font-weight: 700 !important;
         }
@@ -651,6 +646,8 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
 <style>
     .editable-block {
         outline: none;
+        overflow-wrap: normal;
+        line-break: auto;
         min-height: 20px;
         border: 1px dashed transparent;
         border-radius: 4px;
@@ -669,12 +666,35 @@ $has_deposit = ($res_dep && $res_dep->num_rows > 0);
 </style>
 
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-    document.querySelectorAll('.item-desc, .event-name-ta').forEach(function(ta) {
-        ta.style.height = 'auto';
-        ta.style.height = ta.scrollHeight + 'px';
+function splitThaiWords(doc) {
+    if (!window.Intl || !Intl.Segmenter) return;
+    const seg = new Intl.Segmenter('th', { granularity: 'word' });
+    // html2pdf วางสำเนาที่ใช้ id เดียวกันเพิ่มอีกชุด จึงต้องแก้ทุกชุด
+    doc.querySelectorAll('[id="printableArea"]').forEach(area => {
+        const walker = doc.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) if (/[\u0E00-\u0E7F]/.test(walker.currentNode.data)) nodes.push(walker.currentNode);
+        nodes.forEach(n => { n.data = Array.from(seg.segment(n.data), w => w.segment).join('\u200B')
+            .replace(/\u200B(?![\u0E00-\u0E7F])|(?<![\u0E00-\u0E7F])\u200B/g, ''); });
     });
-});
+}
+
+function pdfOptions() {
+    return {
+        margin: [2, 2, 2, 2],
+        filename: 'Q-<?php echo htmlspecialchars($quote['quote_no'] ?? 'quotation'); ?>.pdf',
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: {
+            scale: 3,
+            useCORS: true,
+            logging: false,
+            // html2canvas ตัดบรรทัดภาษาไทยไม่เป็น (ตัวอักษรซ้อน/สลับ) จึงคั่นคำด้วยช่องว่างความกว้างศูนย์ในสำเนาก่อนวาด
+            onclone: splitThaiWords
+        },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+        pagebreak: { mode: ['css', 'legacy'], before: '.conditions-section', avoid: ['tr', 'li', '.signature-wrapper'] }
+    };
+}
 
 function downloadPDF(btn) {
     const element = document.getElementById('printableArea');
@@ -682,18 +702,7 @@ function downloadPDF(btn) {
     btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     btn.disabled = true;
 
-    const opt = {
-        margin: [2, 2, 2, 2],
-        filename: 'Q-<?php echo htmlspecialchars($quote['quote_no'] ?? 'quotation'); ?>.pdf',
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: {
-            scale: 3,
-            useCORS: true,
-            logging: false
-        },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        pagebreak: { mode: ['css', 'legacy'] }
-    };
+    const opt = pdfOptions();
 
     html2pdf().set(opt).from(element).save().then(() => {
         btn.innerHTML = originalContent;
@@ -710,7 +719,7 @@ function exportToWord() {
         "body { font-family: 'Sarabun', sans-serif; }" +
         "table { border-collapse: collapse; width: 100%; }" +
         "th, td { border: 1px solid black; padding: 5px; font-size: 12pt; }" +
-        ".section-title { background-color: #f8f9fa; font-weight: bold; border-left: 5px solid #D4AF37; padding: 5px; margin-top: 10px; }" +
+        ".section-title { font-weight: bold; padding: 2px 0; margin-top: 10px; }" +
         ".text-end { text-align: right; }" +
         ".fw-bold { font-weight: bold; }" +
         ".row { display: table; width: 100%; }" +
@@ -727,28 +736,13 @@ function exportToWord() {
     document.body.removeChild(fileDownload);
 }
 
-function exportToDoc() {
-    exportToWord();
-}
-
 function sendPDFToCustomer(btn) {
     const element = document.getElementById('printableArea');
     const originalContent = btn.innerHTML;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     btn.disabled = true;
 
-    const opt = {
-        margin: [2, 2, 2, 2],
-        filename: 'Q-<?php echo htmlspecialchars($quote['quote_no'] ?? 'quotation'); ?>.pdf',
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: {
-            scale: 3,
-            useCORS: true,
-            logging: false
-        },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        pagebreak: { mode: ['css', 'legacy'] }
-    };
+    const opt = pdfOptions();
 
     html2pdf().set(opt).from(element).save().then(async () => {
         const customerEmail = '<?php echo htmlspecialchars($quote['cust_email'] ?? ''); ?>';

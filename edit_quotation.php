@@ -158,46 +158,6 @@ while ($bt = $break_types_with_cat->fetch_assoc()) {
                 </div>
             </div>
 
-            <!-- Row 5: Lead tracking fields -->
-            <div class="row g-3 mb-4">
-                <div class="col-md-3">
-                    <label class="form-label fw-bold small mb-1 text-warning"><i class="bi bi-tag me-1"></i> ที่มา Lead</label>
-                    <select name="lead_source" class="form-select form-select-sm">
-                        <option value="">-- เลือก --</option>
-                        <option value="โทรเข้า" <?= ($quote['lead_source'] ?? '') === 'โทรเข้า' ? 'selected' : '' ?>>โทรเข้า</option>
-                        <option value="FB / Social" <?= ($quote['lead_source'] ?? '') === 'FB / Social' ? 'selected' : '' ?>>FB / Social</option>
-                        <option value="แนะนำ" <?= ($quote['lead_source'] ?? '') === 'แนะนำ' ? 'selected' : '' ?>>แนะนำ</option>
-                        <option value="Walk-in" <?= ($quote['lead_source'] ?? '') === 'Walk-in' ? 'selected' : '' ?>>Walk-in</option>
-                        <option value="อื่นๆ" <?= ($quote['lead_source'] ?? '') === 'อื่นๆ' ? 'selected' : '' ?>>อื่นๆ</option>
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label fw-bold small mb-1 text-info"><i class="bi bi-graph-up me-1"></i> ผลการดำเนินงาน</label>
-                    <select name="result" class="form-select form-select-sm">
-                        <option value="">-- เลือก --</option>
-                        <option value="ปิดงานสำเร็จ" <?= ($quote['result'] ?? '') === 'ปิดงานสำเร็จ' ? 'selected' : '' ?>>ปิดงานสำเร็จ</option>
-                        <option value="ปิดงานไม่สำเร็จ" <?= ($quote['result'] ?? '') === 'ปิดงานไม่สำเร็จ' ? 'selected' : '' ?>>ปิดงานไม่สำเร็จ</option>
-                        <option value="รอการตัดสินใจ" <?= ($quote['result'] ?? '') === 'รอการตัดสินใจ' ? 'selected' : '' ?>>รอการตัดสินใจ</option>
-                        <option value="ติดต่อไม่ได้" <?= ($quote['result'] ?? '') === 'ติดต่อไม่ได้' ? 'selected' : '' ?>>ติดต่อไม่ได้</option>
-                    </select>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label fw-bold small mb-1 text-success"><i class="bi bi-binoculars me-1"></i> Inspection</label>
-                    <input type="date" name="inspection_date" class="form-control form-control-sm"
-                        value="<?= $quote['inspection_date'] ?? '' ?>">
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label fw-bold small mb-1 text-danger"><i class="bi bi-clock-history me-1"></i> Follow Up</label>
-                    <input type="date" name="follow_up_date" class="form-control form-control-sm"
-                        value="<?= $quote['follow_up_date'] ?? '' ?>">
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label fw-bold small mb-1"><i class="bi bi-check2-square me-1"></i> Confirmed</label>
-                    <input type="date" name="approved_at" class="form-control form-control-sm"
-                        value="<?= preg_match('/^\d{4}-\d{2}-\d{2}$/', $quote['approved_at'] ?? '') ? $quote['approved_at'] : '' ?>">
-                </div>
-            </div>
-
             <hr>
 
             <!-- ====== เพิ่มรายการจากเทมเพลต ====== -->
@@ -284,7 +244,7 @@ while ($bt = $break_types_with_cat->fetch_assoc()) {
                             <label class="form-label fw-bold small mb-1 text-danger"><i class="bi bi-x-circle me-1"></i> สาเหตุที่ปิดงานไม่ได้ (Lost Reason)</label>
                             <textarea name="lost_reason" class="form-control form-control-sm" rows="3"
                                 placeholder="ระบุสาเหตุที่ลูกค้าไม่ตกลง..."><?= htmlspecialchars($quote['lost_reason'] ?? '') ?></textarea>
-                            <div class="form-text text-muted small">* สำหรับบันทึกภายใน (ไม่แสดงในเอกสาร PDF)</div>
+                            <div class="form-text text-muted small">* กรอกแล้วรายงานขายจะนับเป็น "แพ้การขาย" (ขึ้นต้นด้วยคำว่า "ยกเลิก" = นับเป็นยกเลิก) ใช้ภายใน ไม่แสดงใน PDF</div>
                         </div>
                     </div>
                 </div>

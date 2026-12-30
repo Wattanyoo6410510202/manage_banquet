@@ -63,11 +63,10 @@ $nav_groups = [
         ['banquet_bk.php', 'bi-calendar-check', 'งานจัดเลี้ยง', ['admin', 'banquet_staff']],
         ['banquet_hk.php', 'bi-house-door', 'งานแม่บ้าน', ['admin', 'housekeeping']],
         ['accounting.php', 'bi-calculator', 'บัญชี', ['admin', 'staff', 'gm', 'manager', 'procurement', 'account', 'accounting']],
-    ],
-    'ตั้งค่ารายการตรวจสอบ' => [
-        ['checklist_mt.php', 'bi-ui-checks', 'Checklist ช่าง', ['admin', 'technician']],
-        ['checklist_hk.php', 'bi-ui-checks', 'Checklist แม่บ้าน', ['admin', 'housekeeping']],
-        ['checklist_bk.php', 'bi-ui-checks', 'Checklist จัดเลี้ยง', ['admin', 'banquet_staff']],
+        // Admin จัดการครบทุกแผนกที่ การตั้งค่า > รายการตรวจสอบ
+        ['checklist_mt.php', 'bi-ui-checks', 'รายการตรวจสอบ', ['technician']],
+        ['checklist_hk.php', 'bi-ui-checks', 'รายการตรวจสอบ', ['housekeeping']],
+        ['checklist_bk.php', 'bi-ui-checks', 'รายการตรวจสอบ', ['banquet_staff']],
     ],
     'เพิ่ม/แก้ไข' => [
         ['main_kitchen.php', 'bi-cup-hot', 'การจัดการเบรก', ['admin', 'gm', 'sale', 'procurement']],

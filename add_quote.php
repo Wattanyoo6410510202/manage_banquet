@@ -3,6 +3,8 @@ include "config.php";
 include "header.php";
 include_once "includes/quote_item_types.php";
 $item_type_options = quoteItemTypeOptions($conn);
+include_once "includes/quote_no.php";
+$new_quote_no = quoteNoNext($conn, null);
 
 // 1. ดึงรายชื่อ Project ทั้งหมด (พร้อมตรวจสอบแหล่งที่มา)
 $projects_sql = "SELECT ep.id, ep.project_name,
@@ -89,7 +91,7 @@ while ($bt = $break_types_with_cat->fetch_assoc()) {
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold small mb-1">เลขที่ใบเสนอราคา</label>
-                    <input type="text" name="quote_no" class="form-control form-control-sm bg-light" value="QT-<?= date('Ymd-Hi') ?>" readonly>
+                    <input type="text" name="quote_no" class="form-control form-control-sm bg-light" value="<?= $new_quote_no ?>" readonly>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold small mb-1">อ้างอิงโครงการที่มีอยู่เดิม</label>
@@ -742,13 +744,7 @@ while ($bt = $break_types_with_cat->fetch_assoc()) {
                 if (res.status !== 'success') return;
                 var q = res.quote;
 
-                if (q) {
-                    var baseNo = q.quote_no.replace(/\/\d+$/, '');
-                    $('input[name="quote_no"]').val(baseNo + '/' + res.version);
-                } else {
-                    $('input[name="quote_no"]').val('QT-' + (new Date().toISOString().slice(0,10).replace(/-/g,'')) + '-' +
-                        ('0'+new Date().getHours()).slice(-2) + ('0'+new Date().getMinutes()).slice(-2) + '/' + res.version);
-                }
+                $('input[name="quote_no"]').val(res.next_quote_no);
 
                 if (q) {
                     if (q.customer_id) {
@@ -814,7 +810,7 @@ while ($bt = $break_types_with_cat->fetch_assoc()) {
         $sel.on('select2:clear', function () {
             $('input[name="event_name"]').val('');
             $('textarea[name="remarks"]').val('');
-            $('input[name="quote_no"]').val('<?= "QT-" . date('Ymd-Hi') ?>');
+            $('input[name="quote_no"]').val('<?= $new_quote_no ?>');
         });
 
         // Auto-load if project_id already selected via URL

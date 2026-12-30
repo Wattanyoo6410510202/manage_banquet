@@ -22,10 +22,7 @@ $range_end   = date('Y-m-d H:i:s', (strtotime($_GET['end']   ?? '+2 month') ?: t
 
 $events = [];
 
-/* Auto-freeze ถูกถอดออกแล้ว — ไม่เขียน workflow_status='Freeze' ลง DB อีก
-   (เดิม UPDATE ทุกครั้งที่โหลดปฏิทิน) แต่ยังเตือนบนปฏิทินแบบคำนวณสด
-   ที่ foreach ของ quotations ด้านล่าง: ใบไหน event_date ชนกับใบที่ approved
-   จะแสดง ❌ สีแดง "กรุณาเปลี่ยนวันหรือกด Freeze" โดยไม่แตะฐานข้อมูล */
+/* วันซ้อนกับใบที่อนุมัติแล้ว คำนวณสดที่ foreach ของ quotations ด้านล่าง ไม่เขียนฐานข้อมูล */
 
 function cal_color($st) {
     if ($st === 'pending') return '#ffc107';
@@ -152,11 +149,11 @@ if (!$q_q) {
         ORDER BY id DESC");
 }
 
-/* ใบเสนอราคาที่ยกเลิก: หน้ารายการใบเสนอราคาบันทึกที่ workflow_status ส่วน status เก็บผลอนุมัติ จึงต้องเช็คทั้งคู่
+/* ใบเสนอราคาที่ยกเลิก: "สาเหตุที่ปิดงานไม่ได้" (lost_reason) ขึ้นต้นด้วย ยกเลิก ส่วน status เก็บผลอนุมัติ จึงต้องเช็คทั้งคู่
    ส่งใบที่ยกเลิกไปด้วยเสมอ แล้วให้ toggle "ไม่แสดงที่ยกเลิก" ในหน้าปฏิทินเป็นตัวซ่อน */
 function qt_is_cancelled($row) {
     return strtolower(trim($row['status'] ?? '')) === 'cancelled'
-        || strtolower(trim($row['workflow_status'] ?? '')) === 'cancelled';
+        || strpos(trim($row['lost_reason'] ?? ''), 'ยกเลิก') === 0;
 }
 
 $qt_rows = [];
@@ -182,28 +179,18 @@ foreach ($qt_rows as $row) {
         $status_text = 'QT (อนุมัติ)';
     }
 
-    /* freeze ถ้า DB บอก Freeze อยู่แล้ว หรือวันงานซ้อนกับใบที่อนุมัติ (เห็นผลทันทีไม่ต้องรีเฟรช)
-       แต่ใบที่ approved เองห้ามถูก freeze — ไม่งั้นจะชนวันของตัวเอง */
-    $is_freeze = ($st !== 'approved') && (($row['workflow_status'] ?? '') === 'Freeze');
-    $is_overlap = false;
+    /* ใบที่ approved เองไม่นับว่าซ้อน — ไม่งั้นจะชนวันของตัวเอง */
     $d = $row['event_date'] ?? '';
-    if (!$is_freeze && $st !== 'approved' && $d && isset($date_approved_map[$d])) {
-        $is_freeze = true;
-        $is_overlap = true;
-    }
+    $is_overlap = $st !== 'approved' && $d && isset($date_approved_map[$d]);
     /* วันซ้อนกับใบที่อนุมัติ → เดิมระบายแดงทั้งแท็บ+❌ ทำให้ดูเหมือน "ยกเลิก"
        ตอนนี้คงสีเดิมของใบไว้ แล้วส่ง overlap=1 ให้ปฏิทินแสดง bubble chat "วันซ้อนกัน" แทน */
     if ($is_overlap) {
         $color = ($st === 'draft' || $st === 'pending') ? '#6c757d' : '#fd7e14';
         $status_text = 'วันซ้อนกับงานที่อนุมัติแล้ว';
-    } elseif ($is_freeze) {
-        $color = '#dc3545';
-        $status_text = 'กรุณาเปลี่ยนวันหรือกด Freeze';
     }
 
     $is_cancelled = qt_is_cancelled($row);
     if ($is_cancelled) {
-        $is_freeze = false;
         $is_overlap = false;
         $color = '#dc3545';
         $status_text = 'ยกเลิก';
@@ -211,7 +198,6 @@ foreach ($qt_rows as $row) {
 
     $qt_title = "[" . ($row['quote_no'] ?? '') . "] " . ($row['event_name'] ?? '');
 
-    $wf_status = $is_freeze ? 'Freeze' : (string) ($row['workflow_status'] ?? '');
     $ev_date = $row['event_date'] ?? '';
     $ex_date = !empty($row['expiry_date']) ? $row['expiry_date'] : '';
     $end_date = '';
@@ -233,13 +219,8 @@ foreach ($qt_rows as $row) {
             'phone' => (string) ($row['cust_phone'] ?? ''),
             'total' => number_format($row['grand_total'] ?? 0, 2),
             'created_by_name' => (string) ($row['creator_name'] ?? ''),
-            'lead_source' => (string) ($row['lead_source'] ?? ''),
-            'result' => (string) ($row['result'] ?? ''),
             'created_at' => (string) ($row['created_at'] ?? ''),
             'raw_status' => (string) ($row['status'] ?? ''),
-            'inspection_date' => (string) ($row['inspection_date'] ?? ''),
-            'follow_up_date' => (string) ($row['follow_up_date'] ?? ''),
-            'confirmed_date' => (string) ($row['approved_at'] ?? ''),
             'doc_no' => (string) ($row['quote_no'] ?? ''),
             'approved' => 0,
             'is_qt' => true,
@@ -252,7 +233,6 @@ foreach ($qt_rows as $row) {
             'func_pax' => (string) ($row['func_pax'] ?? $row['pax'] ?? '0'),
             'func_deposit' => number_format($row['func_deposit'] ?? 0, 2),
             'func_total_amount' => number_format($row['func_total_amount'] ?? 0, 2),
-            'workflow_status' => $wf_status,
             'overlap' => $is_overlap ? 1 : 0,
             'is_cancelled' => $is_cancelled ? 1 : 0,
             // ลูกค้าเซ็นแล้ว = อัปโหลดใบเซ็นแล้ว (api/upload_signed_quote.php) หรือมีลายเซ็นในระบบเดิม

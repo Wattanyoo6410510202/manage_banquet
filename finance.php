@@ -446,6 +446,10 @@ include "header.php";
                 <?php if (in_array(strtolower($_SESSION['role'] ?? ''), ['admin', 'account', 'accounting', 'gm'])): ?>
                     · <a href="sales_roi_setting.php" class="text-white"><i class="bi bi-gear"></i> ข้อมูลหลัก</a>
                 <?php endif; ?>
+                <?php if ($sroi_ready): ?>
+                    <a href="export_roi.php?<?= $page_key ?>&amp;format=xlsx" class="btn btn-success btn-sm ms-2"><i class="bi bi-file-earmark-excel"></i> ROI Excel</a>
+                    <a href="export_roi.php?<?= $page_key ?>&amp;format=pdf" target="_blank" class="btn btn-danger btn-sm"><i class="bi bi-file-earmark-pdf"></i> ROI PDF</a>
+                <?php endif; ?>
             </small>
         </div>
         <div class="sroi-body">
@@ -656,7 +660,7 @@ include "header.php";
                         <tr><td class="label-cell" style="width:50%">ราคาขายงาน</td><td class="amount text-primary"><?= number_format($main_price, 2) ?></td></tr>
                         <tr><td class="label-cell">เงินมัดจำรวม</td><td class="amount text-info"><?= number_format($total_deposit, 2) ?></td></tr>
                         <?php if ($sroi && $sroi['ok']): ?>
-                        <tr><td class="label-cell">แพ็กเกจ / จำนวนแขก</td><td class="amount"><?= htmlspecialchars($sroi['package']['name']) ?> / <?= number_format($sroi['inputs']['guests']) ?> คน</td></tr>
+                        <tr><td class="label-cell">แพ็กเกจ / จำนวนแขก</td><td class="amount"><?= htmlspecialchars($sroi['package']['name']) ?> / <?= sroiGuestText($sroi['inputs']) ?></td></tr>
                         <tr><td class="label-cell">ราคาขายรวม VAT</td><td class="amount"><?= number_format($sroi['E5'], 2) ?></td></tr>
                         <tr><td class="label-cell">ส่วนลดก่อน VAT</td><td class="amount text-danger"><?= number_format($sroi['E7'], 2) ?></td></tr>
                         <tr><td class="label-cell" style="background:#DAEEF3;"><strong>รายได้สุทธิ (ไม่รวม VAT)</strong></td><td class="amount" style="background:#DAEEF3;"><strong><?= number_format($sroi['E8'], 2) ?></strong></td></tr>

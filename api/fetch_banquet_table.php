@@ -1,6 +1,7 @@
 <?php
 session_start();
 include "../config.php";
+include_once __DIR__ . "/../includes/thai_date.php";
 
 if (!isset($_SESSION['user_name'])) {
     die("Unauthorized");
@@ -41,7 +42,7 @@ $projects_data = [];
 if ($q && mysqli_num_rows($q) > 0) {
     while ($row = mysqli_fetch_assoc($q)) {
         $display_date = !empty($row['event_date']) ? $row['event_date'] : $row['created_at'];
-        $row['formatted_date'] = date('d M Y', strtotime($display_date));
+        $row['formatted_date'] = thaiDate($display_date);
 
         $status_map = [
             'Confirmed' => ['text' => 'อนุมัติแล้ว', 'class' => 'bg-success-subtle text-success', 'icon' => 'bi-check-circle'],

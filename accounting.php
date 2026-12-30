@@ -62,7 +62,7 @@ $offset = ($page - 1) * $per_page;
 // มัดจำที่รับแล้ว: รายการ deposit ที่ผูกกับใบเสนอราคาโดยตรง หรือกับ EO ที่แปลงมาจากใบนี้
 $list_sql = "SELECT q.id, q.quote_no, q.event_name, q.event_date, q.expiry_date, q.created_at,
                     q.subtotal, q.service_charge, q.discount, q.vat, q.grand_total, q.vat_type,
-                    q.status, q.workflow_status, q.approved_at, q.is_selected,
+                    q.status, q.approved_at, q.is_selected, q.lost_reason,
                     c.cust_name, c.cust_contact_name, c.sales_name, p.project_name,
                     ua.name AS approver_name,
                     (SELECT COALESCE(SUM(ff.amount), 0) FROM function_finance ff
@@ -107,7 +107,7 @@ if ($is_export) {
     $scope_txt = implode(' · ', $scope);
 
     $head = ['ลำดับ', 'เลขที่ใบเสนอราคา', 'วันที่ออก', 'วันจัดงาน', 'วันสิ้นสุด', 'ลูกค้า', 'ผู้ติดต่อ', 'ชื่องาน', 'โครงการ',
-        'เซลล์', 'ก่อน VAT', 'VAT', 'ยอดสุทธิ', 'มัดจำรับแล้ว', 'คงเหลือ', 'สถานะ', 'สถานะใบเสนอราคา', 'อนุมัติโดย', 'วันที่อนุมัติ'];
+        'เซลล์', 'ก่อน VAT', 'VAT', 'ยอดสุทธิ', 'มัดจำรับแล้ว', 'คงเหลือ', 'สถานะ', 'สาเหตุที่ปิดงานไม่ได้', 'อนุมัติโดย', 'วันที่อนุมัติ'];
     $last_col = XlsxWriter::col(count($head) - 1);
     $sheet = [
         [['v' => 'รายงานใบเสนอราคา (บัญชี) — ' . $tab_labels[$tab], 's' => 'title']],
@@ -134,7 +134,7 @@ if ($is_export) {
             ['v' => (float)$r['deposit_total'], 's' => 'num'],
             ['v' => (float)$r['grand_total'] - (float)$r['deposit_total'], 'f' => "M$n-N$n", 's' => 'calc'],
             ['v' => $status_map[$r['status']][1] ?? $r['status'], 's' => 'text'],
-            ['v' => (string)($r['workflow_status'] ?? ''), 's' => 'text'],
+            ['v' => (string)($r['lost_reason'] ?? ''), 's' => 'text'],
             ['v' => $r['status'] === 'Approved' ? (string)$r['approver_name'] : '', 's' => 'text'],
             ['v' => ($r['status'] === 'Approved' && $r['approved_at']) ? date('d/m/Y H:i', strtotime($r['approved_at'])) : '', 's' => 'text'],
         ];
@@ -296,8 +296,8 @@ $qs = function (array $override) {
                             <td class="text-end text-nowrap <?= $r['deposit_total'] > 0 ? 'text-success fw-semibold' : 'text-muted' ?>"><?= number_format((float)$r['deposit_total'], 2) ?></td>
                             <td class="text-center">
                                 <span class="badge border <?= $st_class ?> px-2 py-1"><?= $st_text ?></span>
-                                <?php if (!empty($r['workflow_status']) && $r['workflow_status'] !== 'Draft'): ?>
-                                    <div class="text-muted mt-1" style="font-size:var(--fs-xs)"><?= htmlspecialchars($r['workflow_status']) ?></div>
+                                <?php if (!empty($r['lost_reason'])): ?>
+                                    <div class="text-muted mt-1" style="font-size:var(--fs-xs)"><?= htmlspecialchars($r['lost_reason']) ?></div>
                                 <?php endif; ?>
                             </td>
                             <td class="small">
